@@ -6,7 +6,7 @@ build/
 .idea
 *.iml
 docs
-specs
+.agents/Yeolo-SPEC
 HELP.md
 README.md
 # Never ship local secrets/overrides into the image context.
