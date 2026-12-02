@@ -1,12 +1,12 @@
 # ============================================================================
 # 로컬 개발용 설정 템플릿 (추적됨). 이 파일을 복사해 실제 값을 채운 뒤 사용한다:
 #
-#   cp application-local.properties.example application-local.properties
+#   mkdir -p config
+#   cp -n src/main/resources/application-local.properties.example config/application-local.properties
 #
-# 실제 파일(application-local.properties)은 .gitignore로 커밋되지 않는다.
-# 활성화: 앱 실행 시 local 프로파일을 켠다.
+# 실제 파일(config/application-local.properties)은 .gitignore로 커밋되지 않는다.
+# 활성화: bootRun에만 local 프로파일을 전달한다.
 #   ./gradlew bootRun --args='--spring.profiles.active=local'
-#   또는  export SPRING_PROFILES_ACTIVE=local
 # (환경변수로 직접 주입해도 되며, 그 경우 이 파일 없이도 동작한다. docs/architecture.md §6)
 # ============================================================================
 

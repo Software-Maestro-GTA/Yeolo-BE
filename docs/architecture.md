@@ -2,7 +2,7 @@
 
 > 이 문서는 **"어떻게 구현할지"**(구조·규약)를 고정합니다. "무엇을/어디까지"는
 > `docs/sprint-scope.md`, 근거 명세는 `docs/spec-index.md`를 보세요.
-> 여기서 정하지 않은 세부는 명세(`specs/`) → 기존 코드 컨벤션 순으로 따릅니다.
+> 여기서 정하지 않은 세부는 명세(`.agents/Yeolo-SPEC/`) → 기존 코드 컨벤션 순으로 따릅니다.
 
 ## 1. 아키텍처 스타일 — 레이어드 + 도메인 순수화
 
@@ -110,11 +110,11 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
   - 재발급 시 회전(rotation), 로그아웃/탈취 시 revoke 가능하도록 설계.
   - (추후 필요 시 Redis로 이전 가능한 구조로 추상화 여지 남길 것.)
 - Access Token은 무상태 검증(서명+만료). 인증 필터는 `global/security`에 배치.
-- 비밀값(client id/secret, JWT secret)은 커밋 금지 — 환경변수/`application-local.properties`.
+- 비밀값(client id/secret, JWT secret)은 환경변수 또는 `config/application-local.properties`로 설정합니다.
 
 ## 4. API 응답 · 예외
 
-- **응답 포맷은 엔드포인트별 명세를 근거로 결정.** 코드 작성 전 해당 `specs/api-specs/API-*.md`의
+- **응답 포맷은 엔드포인트별 명세를 근거로 결정.** 코드 작성 전 해당 `.agents/Yeolo-SPEC/api-specs/API-*.md`의
   Response 스키마를 읽고 그대로 맞춘다. **임의 공통 래퍼를 강제하지 않음** (FE 계약과 어긋날 위험).
 - **예외 처리:** `@RestControllerAdvice` 전역 핸들러 + `ErrorCode` enum.
   - 에러 응답 바디·HTTP status·에러코드는 **명세의 Error Code 정의를 그대로** 따른다.
@@ -139,7 +139,7 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 - 프로파일: `local` / `dev` / `prod`. 공통은 `application.properties`,
   환경별은 `application-<profile>.properties`.
-- 로컬 비밀값·오버라이드: `application-local.properties`(gitignore).
+- 로컬 비밀값·오버라이드는 Git에서 제외하는 `config/application-local.properties`에 둡니다.
 - 외부 주입 값은 환경변수 우선. 설정 키는 `application.properties`에 기본/문서화.
 
 ## 7. DTO · 코드 스타일
@@ -175,4 +175,4 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
   - 도메인=순수(더블 0).
 - 리포지토리/컨텍스트 테스트 DB는 **H2(PostgreSQL 호환 모드)**로 확정(dev·prod과 정렬). 설정은
   `src/test/resources/application.properties`.
-- 실행: `./gradlew test` (자세한 명령은 CLAUDE.md).
+- 테스트 명령과 실행 범위는 [개발 하네스](../.agents/AGENTS.md#명령)를 참고합니다.

@@ -10,7 +10,7 @@ description = 'yeolo'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(26)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
@@ -58,6 +58,14 @@ dependencies {
     testAnnotationProcessor 'org.projectlombok:lombok'
 }
 
+sourceSets.main.resources.exclude(
+    'application-local.properties', 'application-local.yml', 'application-local.yaml'
+)
+
 tasks.named('test') {
     useJUnitPlatform()
+    // Keep bootRun settings out of the test worker, including Spring's config overrides.
+    setEnvironment(environment.findAll { key, value -> !key.startsWith('SPRING_') })
+    systemProperty 'spring.config.location', 'classpath:/application.properties'
+    systemProperty 'spring.profiles.active', 'test'
 }

@@ -29,8 +29,8 @@
 > ⚠️ **명세 ID 재편:** SPEC 저장소가 갱신되며 API·DOM ID 체계가 바뀌었다
 > (`API-FB-*` → `API-AUTH-*`/`API-COURSE-*`/`API-PREF-*`/`API-USER-*`, DOM 번호도 이동 —
 > 예전 DOM-3(사용자)는 현재 **DOM-1**, 예전 DOM-2(코스)는 현재 **DOM-3**). 위 표의 #1~#7 행은
-> 옛 ID이고, #51 행부터가 현행 ID다. 작업 전 `specs/api-specs/api.md`·`specs/domain-specs/domain.md`
-> 인덱스를 먼저 확인할 것. (`docs/spec-index.md`도 옛 ID 기준이라 갱신이 필요하다.)
+> 옛 ID이고, #51 행부터가 재편 이후 ID다. 작업 전 [BE 명세 인덱스](spec-index.md)에서
+> `.agents/Yeolo-SPEC/`에 체크아웃된 원문을 확인할 것.
 
 ### 스코프 상의 핵심 포인트
 - **인증:** Google OAuth 인가코드 → Google 토큰 교환 → 사용자 upsert → JWT(Access/Refresh) 발급. (#3)

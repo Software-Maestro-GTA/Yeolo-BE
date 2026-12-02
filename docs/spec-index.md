@@ -1,12 +1,8 @@
 # 명세 인덱스 (BE 관점)
 
-`specs/`(submodule, `Yeolo-SPEC`)의 문서 중 **이번 스프린트 BE 작업에 필요한 것**을 정리한
-빠른 참조표입니다. 코드 작성 전 해당 명세를 반드시 읽으세요.
+`.agents/Yeolo-SPEC/` 서브모듈에 고정된 BE 관련 명세를 찾기 위한 문서입니다. 코드 작성 전 관련 명세 원문을 읽으세요. 날짜가 붙은 개정 기록은 당시 명세와 구현을 설명합니다.
 
-> ⚠️ `specs/domain-specs/domain.md` 인덱스의 링크는 ID↔파일명이 어긋나 있습니다.
-> 아래 표의 **파일 경로가 정확**합니다.
-
-## API 명세 (`specs/api-specs/`)
+## API 명세 (`.agents/Yeolo-SPEC/api-specs/`)
 
 ### FE ↔ BE (구현 대상)
 | API ID | 파일 | Method · Endpoint | 이슈 |
@@ -204,13 +200,12 @@ Error Codes에 `401: 인증 실패`가 있었다.
 보내도 그대로 200이라 FE가 어느 쪽으로 구현했든 깨지지 않는다. 반대로 인증 필수로 만들면 로그인
 전 화면에서 지역을 훑어볼 수 없다. (구현 근거는 `SecurityConfig`의 `/api/locations/**` 주석)
 
-**Notion 원본에도 반영 완료**되어 모순은 해소됐다. `specs/api-specs/API-LOC-2.md`에서도
+**Notion 원본에도 반영 완료**되어 모순은 해소됐다. `.agents/Yeolo-SPEC/api-specs/API-LOC-2.md`에서도
 `Authorization` 헤더와 `401`이 빠져 있어(SPEC 저장소 PR #1) 원본·명세·구현 셋이 일치한다.
 
-> **주의 — pin 선택 시:** `specs/`는 Notion에서 `sync_notion_specs.py`가 **생성**하는 산출물이다.
+> **주의 — pin 선택 시:** Yeolo-SPEC 명세는 `sync_notion_specs.py`가 Notion에서 생성한다.
 > 과거 동기화 커밋 `eedd7ba`(2026-08-03)는 **Notion의 LOC-2 수정보다 이전**이라 401이 남아 있었다.
-> 따라서 "동기화 커밋 = 최신 Notion"이 항상 성립하지는 않는다. 현재 pin은 `3d7b0f9`(2026-10-14)이며 LOC-2
-> 수정이 반영돼 있다.
+> 따라서 "동기화 커밋 = 최신 Notion"이 항상 성립하지는 않는다. `3d7b0f9`(2026-10-14)에는 LOC-2 수정이 반영됐다.
 
 ## 2026-08-13 명세 개정 반영 (pin `7d5d6b4` → `e54d9bb`)
 
@@ -254,32 +249,39 @@ SPEC 저장소 갱신으로 ID 체계가 바뀌었다. 옛 문서·이슈에서 
 
 `API-FB-3`(설문 성향분석)은 현행 명세에 대응 문서가 없다 — 스코프 밖.
 
-## 도메인 명세 (`specs/domain-specs/`) — JPA 엔티티의 근거
+## 도메인 명세 (`.agents/Yeolo-SPEC/domain-specs/`)
 | DOM ID | 파일 | 도메인 | 쓰이는 작업 |
 | :--- | :--- | :--- | :--- |
-| DOM-1 | `DOM-1.md` | 성향 정보 (Taste Profile) | #5 |
-| DOM-2 | `DOM-2.md` | 코스 정보 (Course Recommendation) | #6, #4, #1 |
-| DOM-3 | `DOM-3.md` | 사용자 정보 (User) | #3, #5, #2 |
-| DOM-5 | `DOM-5.md` | 이미지 메타데이터 전처리 (Image Metadata Preprocessing) | #2 |
-| DOM-6 | `DOM-6.md` | 여행 코스 친구 초대 프로세스 (공유 링크·접근 권한) | #49 |
+| DOM-1 | [DOM-1.md](../.agents/Yeolo-SPEC/domain-specs/DOM-1.md) | 사용자 정보 | #3, #5, #2 |
+| DOM-2 | [DOM-2.md](../.agents/Yeolo-SPEC/domain-specs/DOM-2.md) | 취향 정보 | #5 |
+| DOM-3 | [DOM-3.md](../.agents/Yeolo-SPEC/domain-specs/DOM-3.md) | 코스 정보 | #6, #4, #1 |
+| DOM-4 | [DOM-4.md](../.agents/Yeolo-SPEC/domain-specs/DOM-4.md) | 취향 분석 프로세스 | #2 |
+| DOM-5 | [DOM-5.md](../.agents/Yeolo-SPEC/domain-specs/DOM-5.md) | 코스 생성 프로세스 | #6 |
+| DOM-6 | [DOM-6.md](../.agents/Yeolo-SPEC/domain-specs/DOM-6.md) | 여행 코스 친구 초대 프로세스 | #49 |
 
-## 기능 명세 (`specs/functional-specs/`)
+## 기능 명세 (`.agents/Yeolo-SPEC/functional-specs/`)
 | FUN ID | 파일 | 기능 |
 | :--- | :--- | :--- |
-| FUN-1 | `FUN-1.md` | 동의 기반 행동 데이터 연동 및 여행 성향 분석 |
-| FUN-2 | `FUN-2.md` | AI 개인 맞춤형 여행 코스 생성 알고리즘 |
-| FUN-4 | `FUN-4.md` | 성향 분석 결과 프로필 저장 및 재사용 |
-| FUN-6 | `FUN-6.md` | 여행 조건 입력 및 코스 생성 요청 |
-| FUN-7 | `FUN-7.md` | 이전 생성 코스 목록 확인 |
+| FUN-1 | [FUN-1.md](../.agents/Yeolo-SPEC/functional-specs/FUN-1.md) | OAuth 로그인 및 세션 진입 처리 |
+| FUN-3 | [FUN-3.md](../.agents/Yeolo-SPEC/functional-specs/FUN-3.md) | 사진 데이터 분석 동의 관리 |
+| FUN-4 | [FUN-4.md](../.agents/Yeolo-SPEC/functional-specs/FUN-4.md) | 사진 기반 개인 취향 분석 |
+| FUN-5 | [FUN-5.md](../.agents/Yeolo-SPEC/functional-specs/FUN-5.md) | 취향 기반 여행 코스 생성 |
+| FUN-6 | [FUN-6.md](../.agents/Yeolo-SPEC/functional-specs/FUN-6.md) | 여행 코스 상세 타임라인 표시 |
+| FUN-7 | [FUN-7.md](../.agents/Yeolo-SPEC/functional-specs/FUN-7.md) | 코스 확인 화면 친구 초대 |
+| FUN-8 | [FUN-8.md](../.agents/Yeolo-SPEC/functional-specs/FUN-8.md) | MBTI 기반 여행 코스 생성 |
+| FUN-9 | [FUN-9.md](../.agents/Yeolo-SPEC/functional-specs/FUN-9.md) | 여행 코스 목록 조회 및 관리 |
 
-## 요구사항 (`specs/requirement-specs/`)
+## 요구사항 (`.agents/Yeolo-SPEC/requirement-specs/`)
 | REQ ID | 파일 | 요구사항 | 인수 기준 위치 |
 | :--- | :--- | :--- | :--- |
-| REQ-7 | `REQ-7.md` | AI 개인 맞춤형 여행 코스 생성 | 각 파일 내 Acceptance Criteria |
-| REQ-11 | `REQ-11.md` | Zero-Touch 개인 성향 분석 | 〃 |
+| REQ-3 | [REQ-3.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-3.md) | 개인 취향 분석 | 각 파일 내 인수 기준 |
+| REQ-4 | [REQ-4.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-4.md) | 취향 기반 여행 코스 생성 | 각 파일 내 인수 기준 |
+| REQ-7 | [REQ-7.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-7.md) | 여행 코스 목록 및 관리 | 각 파일 내 인수 기준 |
+| REQ-11 | [REQ-11.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-11.md) | 마이페이지 | 각 파일 내 인수 기준 |
 
 ## 인덱스 원문
-- API 전체 목록: `specs/api-specs/api.md`
-- 도메인 전체 목록: `specs/domain-specs/domain.md`
-- 기능 전체 목록: `specs/functional-specs/functional.md`
-- 요구사항 전체 목록: `specs/requirement-specs/requirement.md`
+
+- [API 전체 목록](../.agents/Yeolo-SPEC/api-specs/api.md)
+- [도메인 전체 목록](../.agents/Yeolo-SPEC/domain-specs/domain.md)
+- [기능 전체 목록](../.agents/Yeolo-SPEC/functional-specs/functional.md)
+- [요구사항 전체 목록](../.agents/Yeolo-SPEC/requirement-specs/requirement.md)

@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ---- build stage: compile the Spring Boot fat jar ----
-# Java 26 toolchain (build.gradle). Gradle wrapper pins the Gradle version.
-FROM eclipse-temurin:26-jdk AS build
+# Java 25 LTS toolchain (build.gradle), with the November 2026 security patch.
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS build
 WORKDIR /workspace
 
 # Warm the dependency/wrapper cache before copying sources so that
@@ -17,7 +17,7 @@ COPY src ./src
 RUN ./gradlew --no-daemon clean bootJar -x test
 
 # ---- runtime stage: minimal JRE, non-root ----
-FROM eclipse-temurin:26-jre AS runtime
+FROM eclipse-temurin:25.0.5.1_2-jre-noble AS runtime
 WORKDIR /app
 
 # Run as an unprivileged user.
