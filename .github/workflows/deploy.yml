@@ -31,10 +31,17 @@ env:
   IMAGE_TAG: ${{ github.sha }}
 
 jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
   # 빌드는 두 브랜치가 공유한다. environment 를 붙이지 않으므로 sub 는 ref 형태로
   # 나가고, 브랜치에 맞는 role 만 골라 쓰면 된다. ECR 리포는 prod·dev 공용이고
   # 이미지 태그가 git SHA 라 섞이지 않는다.
   build-and-push:
+    needs: validate
     # workflow_dispatch 로 실행하더라도 main/dev 에서만 동작(OIDC trust 와 일치).
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     # EKS 노드가 Graviton(arm64, t4g)이므로 arm64 네이티브 러너에서 빌드한다.
