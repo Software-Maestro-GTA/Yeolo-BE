@@ -7,7 +7,7 @@ import java.util.UUID;
  * 프로필 이미지 저장 포트 (API-USER-1 / DOM-1 §"사용자가 직접 프로필 이미지를 업로드하면 서버가
  * 저장 후 profileImageUrl 을 생성한다").
  *
- * <p>외부 저장소(S3) 연동을 격리하는 인터페이스이며 {@code profile-image.provider} 설정으로
+ * <p>외부 저장소(OCI Object Storage) 연동을 격리하는 인터페이스이며 {@code profile-image.provider} 설정으로
  * 구현체를 교체한다({@code ReverseGeocodeClient}와 같은 방식, docs/architecture.md §5).
  *
  * <p><b>구현 계약:</b> 조회 계열 포트와 달리 실패를 삼키지 않는다. 저장에 실패했는데 성공으로

@@ -57,6 +57,8 @@ public class SecurityConfig {
                         // 흐름이라(DOM-6 §비로그인 사용자 처리), 인증을 걸면 순서가 뒤집힌다.
                         // 수락(API-SHARE-3, POST .../accept)은 인증이 필요하므로 GET만 연다.
                         .requestMatchers(HttpMethod.GET, "/api/share-links/*").permitAll()
+                        // 로그인 전 공유 미리보기에서도 현재 프로필 사진을 표시한다.
+                        .requestMatchers(HttpMethod.GET, "/api/profile-images/*/*").permitAll()
                         // k8s readiness/liveness probe 경로는 인증 없이 허용.
                         .requestMatchers("/actuator/health/**").permitAll()
                         .anyRequest().authenticated()

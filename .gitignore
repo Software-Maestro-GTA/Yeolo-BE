@@ -44,6 +44,8 @@ application-local.yaml
 !application-local.properties.example
 .env
 .env.local
+.oci/
+*.pem
 docs
 !/docs/
 /docs/*

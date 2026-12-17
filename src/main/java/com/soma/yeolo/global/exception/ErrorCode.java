@@ -45,6 +45,7 @@ public enum ErrorCode {
     // 구현하지 않는다(발생시킬 입력이 없다).
     PROFILE_IMAGE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "프로필 이미지 용량이 너무 큽니다."),
     UNSUPPORTED_PROFILE_IMAGE_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 이미지 형식입니다."),
+    PROFILE_IMAGE_READ_FAILED(HttpStatus.BAD_GATEWAY, "프로필 이미지를 불러오지 못했습니다."),
     PROFILE_IMAGE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "프로필 이미지 저장에 실패했습니다."),
     // 회원탈퇴(API-USER-2)의 개인정보 파기 실패. 명세의 500(서버 오류)으로 노출한다.
     PROFILE_IMAGE_DELETE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "프로필 이미지 파기에 실패했습니다."),

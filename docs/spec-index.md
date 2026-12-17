@@ -170,6 +170,9 @@ SPEC 커밋 `3d7b0f9`("UI/UX 변경에 따른 API 수정")의 변경과 BE 대�
   확인한다.
 - **API-LOC-1/2/3 JSON vs 본문** — 본문은 `countryId`·`cityId`·`country`·`city`를 언급하지만 JSON
   스키마는 `countryName`·`cityName`만 있다. 기존 관례대로 **JSON 스키마를 계약**으로 본다.
+- **`profileImageUrl` 제공 방식(API-USER-1, API-SHARE-2)** — 직접 업로드한 프로필 사진은 비공개 OCI 버킷에 저장한다.
+  로그인 전 공유 미리보기를 위해 BE의 `GET /api/profile-images/{userId}/{fileName}`에서 현재 사진만 제공한다.
+  교체·탈퇴로 무효가 된 URL은 404다. 제공자 사진 URL에는 이 경로를 적용하지 않는다.
 - **`recommendCity.imageUrl` 출처(명세 미규정)** — Pixabay에서 빌드 스크립트로 내려받아 선택적으로 OCI에 저장한다.
   Wikidata P18은 84%가 저작자 표시 필수라 출처 필드 없이는 쓸 수 없어 기각했다. 출처 필드는 API에
   두지 않는다(사용자 결정). 상세는 #97.

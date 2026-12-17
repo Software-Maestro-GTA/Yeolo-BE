@@ -15,3 +15,5 @@ README.md
 **/application-local.yaml
 .env
 .env.local
+**/.oci
+**/*.pem

@@ -35,31 +35,20 @@ public class UserProfileService {
     /**
      * 프로필을 수정하고 갱신된 사용자를 반환한다 (API-USER-1).
      *
-     * <p>이미지 업로드를 <b>DB 접근보다 먼저</b> 한다. Hibernate는 첫 쿼리 시점에 커넥션을 얻으므로
-     * (지연 획득), 이 순서라면 수 초가 걸릴 수 있는 S3 업로드 동안 커넥션 풀을 붙잡지 않는다.
-     * 순서를 뒤집으면 업로드가 느려질수록 풀이 마른다.
-     *
-     * <p>업로드 성공 후 DB 갱신이 실패하면 저장소에 참조되지 않는 객체가 남는다(2PC가 없는 한
-     * 불가피). 교체된 옛 이미지와 마찬가지로 지금은 방치한다 — 근거는
-     * {@link com.soma.yeolo.user.client.S3ProfileImageStorage} 문서 참고.
+     * <p>파일 검증 후 탈퇴 처리와 같은 사용자 행을 잠근다. 탈퇴가 먼저 끝나면 업로드하지 않고,
+     * 업로드가 먼저 끝나면 탈퇴 시 새 객체까지 파기한다.
      */
     @Transactional
     public User updateProfile(UUID userId, UserProfileUpdateRequest request) {
-        String profileImageUrl = uploadIfPresent(userId, request.profileImage());
-
-        User user = userRepository.findById(userId)
+        MultipartFile file = request.profileImage();
+        ProfileImage image = file == null || file.isEmpty() ? null : toProfileImage(file);
+        User user = userRepository.findForUpdateById(userId)
+                .filter(candidate -> !candidate.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
+        String profileImageUrl = image == null ? null : profileImageStorage.store(userId, image);
         user.updateProfile(normalize(request.displayName()), profileImageUrl);
         return user;
-    }
-
-    /** 파일이 없으면 null(=이미지 유지). 있으면 검증 후 저장하고 공개 URL을 돌려준다. */
-    private String uploadIfPresent(UUID userId, MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            return null;
-        }
-        return profileImageStorage.store(userId, toProfileImage(file));
     }
 
     /** 업로드 바이트를 읽어 형식(415)·용량(413)을 검증한다. */

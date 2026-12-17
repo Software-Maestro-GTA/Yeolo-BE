@@ -65,7 +65,7 @@ class UserProfileServiceTest {
         service = new UserProfileService(userRepository, storage,
                 new ProfileImageProperties("stub", MAX_BYTES));
         user = User.createOAuthUser(Provider.GOOGLE, "sub-1", "old@gmail.com", "옛이름", "http://old");
-        lenient().when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        lenient().when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(user));
     }
 
     private MultipartFile pngFile() {
@@ -152,9 +152,19 @@ class UserProfileServiceTest {
     }
 
     @Test
+    void 탈퇴가_먼저_완료되면_사진을_저장하지_않는다() {
+        user.withdraw();
+        assertThatThrownBy(() -> service.updateProfile(
+                userId, new UserProfileUpdateRequest(null, pngFile())))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.USER_NOT_FOUND);
+        assertThat(storage.stored).isNull();
+    }
+
+    @Test
     void 존재하지_않는_사용자면_404다() {
         UUID unknown = UUID.randomUUID();
-        when(userRepository.findById(unknown)).thenReturn(Optional.empty());
+        when(userRepository.findForUpdateById(unknown)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.updateProfile(
                 unknown, new UserProfileUpdateRequest("새이름", null)))

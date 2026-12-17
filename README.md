@@ -29,6 +29,36 @@ EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub \
 
 기본 포트에서 기동한 뒤 `curl -fsS http://localhost:8080/actuator/health/readiness`로 상태를 확인할 수 있습니다.
 
+## 프로필 사진용 OCI Object Storage
+
+기본값 `PROFILE_IMAGE_PROVIDER=stub`은 가상 URL만 반환하므로 실제 사진은 열리지 않습니다.
+실제 저장에는 도시 사진과 분리된 **비공개 Standard 버킷**을 준비합니다. [객체 버전 관리](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingversioning.htm)는
+`Disabled`로 두고 삭제를 제한하는 보존 규칙과 현재 사진까지 삭제하는 일괄 만료 규칙은 두지 않습니다.
+BE는 기동 시와 탈퇴 처리 시 공개 여부 및 버전 관리 상태를 검사합니다.
+
+OCI Compute에서는 인스턴스를 동적 그룹에 등록합니다. 해당 버킷에만
+[`BUCKET_READ`, `OBJECT_INSPECT`, `OBJECT_CREATE`, `OBJECT_READ`, `OBJECT_DELETE` 권한](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/objectstoragepolicyreference.htm)을 부여합니다.
+다음 예시에서 네임스페이스, 버킷, 리전, BE 외부 주소를 환경에 맞게 바꿉니다.
+
+```dotenv
+PROFILE_IMAGE_PROVIDER=oci
+PROFILE_IMAGE_OCI_AUTH=instance-principal
+PROFILE_IMAGE_OCI_NAMESPACE=your-namespace
+PROFILE_IMAGE_OCI_BUCKET=yeolo-profiles
+PROFILE_IMAGE_OCI_REGION=ap-seoul-1
+PROFILE_IMAGE_BASE_URL=https://api.example.com
+PROFILE_IMAGE_KEY_PREFIX=profile-images
+```
+
+- `PROFILE_IMAGE_BASE_URL`은 앱에서 접근 가능한 BE 주소입니다. 경로와 쿼리는 제외합니다.
+  사진당 기본 한도는 5 MiB이고 JPEG, PNG, WebP를 받습니다.
+- OCI에는 `profile-images/{userId}/{uuid}.{확장자}`로 저장합니다. DB에는 BE가 제공하는
+  `/api/profile-images/{userId}/{파일명}`의 전체 URL을 저장합니다. 서비스 시작 후 주소, 버킷 또는 접두사를
+  바꿀 때는 기존 URL과 객체도 함께 이전해야 합니다. 기존 외부 URL은 자동 변환되지 않습니다.
+- 로그인 전 초대 미리보기를 위해 현재 사진은 URL을 아는 사람이 조회할 수 있습니다.
+  교체된 사진은 즉시 조회가 차단되며 회원 탈퇴 시 해당 사용자의 이전 사진까지 삭제합니다.
+  삭제 실패 시 탈퇴도 실패합니다. 도시 사진의 `LOCATION_IMAGE_BASE_URL`은 별개입니다.
+
 ## 코스 상세의 일차별 지도 설정 (선택)
 
 Google Cloud에서 [Maps Static API](https://developers.google.com/maps/documentation/maps-static/start)를 활성화합니다.

@@ -10,9 +10,12 @@ import org.springframework.data.jpa.repository.Lock;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
 
-    /** 동의 변경, 회원탈퇴, 분석 결과 저장은 모두 사용자 행부터 잠근다. */
+    /** 프로필 수정, 동의 변경, 회원탈퇴, 분석 결과 저장은 모두 사용자 행부터 잠근다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findForUpdateById(UUID id);
+
+    boolean existsByIdAndDeletedAtIsNullAndProfileImageCustomizedTrueAndProfileImageUrl(
+            UUID id, String profileImageUrl);
 
     Optional<User> findByProviderAndProviderUserId(Provider provider, String providerUserId);
 

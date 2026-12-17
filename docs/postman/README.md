@@ -123,6 +123,13 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
   쿠폰 목록(API-MRT-7)은 파트너 호출 없이 `myrealtrip_coupons` 테이블을 읽습니다 — 행은 운영이
   `docs/ddl/myrealtrip_coupons.sql`로 넣고 `active`를 켜야 보이며, 켜기 전에는 200 + 빈 배열이 정상입니다.
 
+### 프로필 사진 확인 (API-USER-1)
+
+[OCI 프로필 저장소](../../README.md#프로필-사진용-oci-object-storage)를 설정한 테스트 서버에서
+로그인 후 `PATCH /api/users/me/profile`의 multipart `profileImage`에 사진을 첨부합니다.
+`data.user.profileImageUrl`을 인증 없이 GET하면 현재 사진의 바이트와 이미지 Content-Type이 반환됩니다.
+다시 업로드하면 URL이 바뀌며 이전 URL은 404입니다. 기본 로컬 스텁은 이미지를 저장하지 않습니다.
+
 ### `08. Share` — 친구 초대 공유 링크 (API-SHARE-1/2/3)
 
 | # | 요청 | 메모 |
