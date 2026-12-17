@@ -126,7 +126,7 @@ SPEC 커밋 `3d7b0f9`("UI/UX 변경에 따른 API 수정")의 변경과 BE 대�
   확인한다.
 - **API-LOC-1/2/3 JSON vs 본문** — 본문은 `countryId`·`cityId`·`country`·`city`를 언급하지만 JSON
   스키마는 `countryName`·`cityName`만 있다. 기존 관례대로 **JSON 스키마를 계약**으로 본다.
-- **`recommendCity.imageUrl` 출처(명세 미규정)** — Pixabay에서 빌드 스크립트로 내려받아 S3에 저장한다.
+- **`recommendCity.imageUrl` 출처(명세 미규정)** — Pixabay에서 빌드 스크립트로 내려받아 선택적으로 OCI에 저장한다.
   Wikidata P18은 84%가 저작자 표시 필수라 출처 필드 없이는 쓸 수 없어 기각했다. 출처 필드는 API에
   두지 않는다(사용자 결정). 상세는 #97.
 - **`totalCost`의 통화(명세 미규정)** — AI 는 목적지와 무관하게 **원화**로 준다(AI 팀 확인, 2026-10-14).

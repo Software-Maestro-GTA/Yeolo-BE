@@ -9,6 +9,7 @@ import com.soma.yeolo.location.entity.CountryEntity;
 import com.soma.yeolo.location.repository.CityImageRepository;
 import com.soma.yeolo.location.repository.CityRepository;
 import com.soma.yeolo.location.repository.CountryRepository;
+import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +40,9 @@ class LocationSeedLoaderTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private CountryRepository countryRepository;
@@ -144,19 +148,36 @@ class LocationSeedLoaderTest {
         assertThat(cityRepository.searchByPrefix(LikePatterns.prefix("존재하지않는도시명"), BY_KO)).isEmpty();
     }
 
-    /** 도시 사진은 도시 데이터셋에 있는 도시만 들어온다 — 사진만 남은 고아 행은 조회 경로가 없다. */
     @Test
-    void 도시_사진이_적재되고_도시에_없는_사진은_들어오지_않는다() {
+    void 도시_사진은_객체_키를_사용하고_빈_버전으로_교체해도_국가와_도시는_유지한다() {
         loader.run(null);
+        var bundled = parseResource("data/locations/city_images.tsv", 4);
+        assertThat(cityImageRepository.count()).isEqualTo(bundled.rows().size());
+        var countries = countriesFile();
+        var images = LocationSeedFile.parse(new ByteArrayInputStream("""
+                #version\ttest-images
+                1850147\tlocations/cities/1850147.jpg\tmanual\ttokyo
+                missing\tlocations/cities/missing.jpg\tmanual\torphan
+                """.getBytes(StandardCharsets.UTF_8)), 4);
+        writer.replace(countries, false, null, false, images, true);
+        assertThat(cityImageRepository.count()).isOne();
+        var service = new LocationImageService(countryRepository, cityRepository, cityImageRepository,
+                new LocationImageProperties("https://storage.example/n/ns/b/cities/o/"));
+        assertThat(service.findCityImageUrl("일본", "도쿄"))
+                .contains("https://storage.example/n/ns/b/cities/o/locations/cities/1850147.jpg");
 
-        assertThat(cityImageRepository.count()).isGreaterThan(0);
-        Long orphans = new JdbcTemplate(dataSource).queryForObject("""
-                select count(*) from city_images i
-                where not exists (select 1 from cities c where c.city_id = i.city_id)
-                """, Long.class);
-        assertThat(orphans).isZero();
-        // 도쿄는 데이터셋에 반드시 있어야 하는 대표 도시다 — 사진 선정 규칙이 바뀌어 빠지면 여기서 드러난다.
-        assertThat(cityImageRepository.findById("1850147")).isPresent();
+        var empty = LocationSeedFile.parse(new ByteArrayInputStream("""
+                #version\ttest-empty
+                # cityId\tobjectKey\tsource\tsourceId
+                """.getBytes(StandardCharsets.UTF_8)), 4);
+        writer.replace(countries, false, null, false, empty, true);
+        // JDBC로 교체한 뒤 이전 조회가 남아 있는 테스트 트랜잭션의 1차 캐시를 비운다.
+        entityManager.clear();
+        assertThat(cityImageRepository.count()).isZero();
+        assertThat(writer.currentVersion("city_images")).contains("test-empty");
+        assertThat(service.findCityImageUrl("일본", "도쿄")).isEmpty();
+        assertThat(countryRepository.count()).isEqualTo(countries.rows().size());
+        assertThat(cityRepository.count()).isEqualTo(citiesFile().rows().size());
     }
 
     @Test

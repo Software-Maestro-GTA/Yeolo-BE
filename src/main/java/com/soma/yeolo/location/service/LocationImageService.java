@@ -88,6 +88,6 @@ public class LocationImageService implements LocationImageReader {
     private String toUrl(CityImageEntity image) {
         String base = properties.baseUrl().strip();
         base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
-        return base + "/" + image.getS3Key();
+        return base + "/" + image.getObjectKey();
     }
 }

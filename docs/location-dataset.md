@@ -28,7 +28,7 @@
 src/main/resources/data/locations/
   countries.tsv     countryId  nameKo  nameEn  capitalCityId  currencyCode  currencySymbol
   cities.tsv        cityId  nameKo  nameEn  countryId  population
-  city_images.tsv   cityId  s3Key  source  sourceId
+  city_images.tsv   cityId  objectKey  source  sourceId
 scripts/
   build-location-dataset.py       생성 스크립트
   location-name-overrides.tsv     표시명 수동 덮어쓰기·소도시 유지 목록 (스크립트 입력)
@@ -142,31 +142,31 @@ python3 scripts/build-location-dataset.py --version cldr-geonames-wikidata-20261
 API-PREF-4 의 `recommendCity.imageUrl` 과 API-COURSE-3 의 `coverImageUrl` 폴백에 쓰는 도시 대표 사진이다.
 명세에 출처 규정이 없어 BE 에서 정했다(근거: `docs/spec-index.md` §2026-10-14).
 
-- **출처는 Pixabay 하나다.** Content License 가 저작자 표시를 요구하지 않고, API 규칙이 핫링크를 금지하는
-  대신 "쓰려면 서버에 내려받으라"고 하므로 **파일을 받아 우리 S3 에 올린다.** 출처 필드는 API 에 내보내지
-  않는다(사용자 결정). Wikidata/Commons 처럼 저작자 표시가 필요한 출처는 **한 장도 섞지 않는다** —
-  섞는 순간 출처 필드가 다시 필요해진다.
-- **대상:** 인구 20만 이상 도시 + 각국 수도(약 3,100개). 실측(2026-10-14)으로 도시명이 태그에 있는 사진은
-  관광 도시 100%, 수도 77%, 100만 이상 도시 77%, 10만 이상 41%다. 롱테일은 약하므로 앱이 **도시 → 수도 →
-  사진 있는 최다 인구 도시 → 빈 값** 순으로 폴백한다(`LocationImageService`).
+- **초기화** 시 `#version` 값을 바꾸고 열 이름을 남긴다. 다음 기동 때 `city_images`만 새 목록으로 교체한다.
+  기존 PostgreSQL에는 BE를 교체하기 전에 [도시 사진 DDL](ddl/city_images.sql)을 적용한다.
+  `s3_key`를 `object_key`로 바꾸며 새 DB에서도 같은 파일로 테이블을 생성할 수 있다.
+- **연결**은 `city_images.city_id → cities.city_id`, `cities.country_id → countries.country_id`를 따른다.
+  한 도시당 대표 사진은 최대 한 장이다. 한영 지명은 국가·도시 테이블에서만 관리한다.
+- **수집**은 인구 20만 이상 도시와 각국 수도를 대상으로 한다. Pixabay 출처와 원본 이미지 ID는 내부 추적용이다.
+  사진 조회는 도시 → 수도 → 사진 있는 최다 인구 도시 → 빈 값 순으로 처리한다(`LocationImageService`).
 - **선정 규칙:** 도시명이 태그에 **단어 단위로 완전히** 있는 사진만(퍼지 매칭 오탐 방지), 경관 키워드 태그
   우선, 그다음 좋아요 순. 상세는 `scripts/build-location-images.py` 머리말.
 - **수동 덮어쓰기:** 관광 상위 도시의 사진이 마음에 들지 않으면 TSV 의 그 행을 `source=manual` 로 바꾸고
   이미지를 직접 올린다. 스크립트는 `manual` 행을 다시 검색하지 않고 보존한다.
-- **파일 위치:** 프로필 이미지와 같은 버킷의 `locations/cities/<cityId>.jpg`. TSV 에는 키만 있고 URL 은
-  런타임에 `location.images.base-url`(기본값: 프로필 이미지 base-url) 과 합친다 — dev·prod 가 같은 TSV 를
-  쓰기 위해서다. base-url 이 비면 사진은 전부 빈 값으로 나간다.
-- 도시 데이터셋에서 빠진 도시의 사진은 `build-location-dataset.py`가 TSV 에서 지우고 버전에 `+pruned`를
-  붙인다(적재기의 고아 필터는 그대로 두되, 기동마다 경고가 나지 않도록). S3 파일은 그대로 있어도 된다.
+- **파일 위치**는 OCI Object Storage의 `locations/cities/<cityId>.jpg`다. TSV의 `objectKey`에는 이 경로만 넣는다.
+  BE는 도시 사진 전용 `LOCATION_IMAGE_BASE_URL`과 객체 키를 합친다. 공개 URL의 객체 경로 앞부분까지 설정하며
+  주소가 비어 있으면 도시 사진 URL을 생략한다. 프로필 이미지 설정과 독립적으로 관리한다.
+- 도시 데이터셋에서 빠진 도시의 사진은 `build-location-dataset.py`가 TSV 에서 지우고 버전에 `+pruned-남은행수`를
+  붙인다. 버킷의 파일은 지우지 않는다.
   인구 하한을 내려 도시가 늘면 `build-location-images.py`를 다시 돌려 사진을 받는다.
 
 ```bash
-PIXABAY_API_KEY=... python3 scripts/build-location-images.py          # 검색·다운로드 → build/location-images/images/
-aws s3 sync build/location-images/images s3://<bucket>/locations/cities --content-type image/jpeg
+python3 scripts/build-location-images.py                           # 로컬 JPG와 TSV만 생성
+python3 scripts/build-location-images.py --oci-bucket <버킷명>       # OCI CLI를 사용해 업로드까지 실행
 ```
 
-분당 100회 제한이라 약 1시간 걸린다. 검색 결과와 이미지는 작업 디렉터리에 캐시되어 중단해도 이어서 한다.
-키는 환경변수로만 받고 커밋하지 않는다. `--upload s3://...` 를 주면 끝에 `aws s3 sync` 까지 한다.
+`PIXABAY_API_KEY`는 환경변수로만 설정한다. 검색 결과와 이미지는 작업 디렉터리에 캐시된다.
+실제 버킷에 업로드한 경로와 TSV가 일치하는지 확인한 뒤 배포한다.
 
 ## 적재 동작
 
@@ -196,12 +196,11 @@ aws s3 sync build/location-images/images s3://<bucket>/locations/cities --conten
 
 ## 알려진 한계
 
-- **한국어명이 없는 도시는 데이터셋에 없다.** 인구 5만 이상인데 빠진 도시가 5,800개쯤 된다(대부분 중국·
-  인도·브라질의 비관광 도시). `missing-ko.tsv`에서 보이는 여행지는 덮어쓰기로 살린다.
-- **인구 5만 미만 소도시**는 덮어쓰기 파일에 적은 것만 있다. 인터라켄·할슈타트처럼 15,000명 미만은
-  `cities15000`에 아예 없어 더 촘촘한 목록(`cities5000`)이 필요하다.
+- **한국어명이 없는 도시는 데이터셋에 없다.** 일반 모드의 `missing-ko.tsv`에서 보이는 여행지는 덮어쓰기로 살린다.
+- **인구 5만 미만 소도시**는 수도와 수동 보정 목록에 있는 곳을 포함한다. 인터라켄은 소도시 원본
+  `cities5000`과 수동 보정을 함께 사용한다. 원본에 없는 도시는 이름만 적어도 추가되지 않는다.
 - **검색은 접두어 일치다**(명세). "쿄"로 도쿄를 찾을 수 없고, 초성 검색도 없다.
-- **국가별 전체 목록은 페이지네이션이 없다**(명세). 인구 하한 덕에 가장 큰 미국이 760개 안팎이다.
+- **국가별 전체 목록은 페이지네이션이 없다**(명세). 이 버전에서 가장 긴 목록은 인도 696개다.
 - 한 나라 안 동명 도시는 하나만 남아, 인구가 적은 쪽(프랑크푸르트안데어오데르)은 고를 수 없다.
 - 코스에 저장된 목적지 이름은 입력 당시 언어·표기 그대로다. 사용자가 언어를 바꿔도 옛 코스의 목적지는
   바뀌지 않고, 접미사를 떼기 전의 `부산광역시`도 그대로 보인다(명세에 `cityId`가 없어 다시 그릴 근거가
