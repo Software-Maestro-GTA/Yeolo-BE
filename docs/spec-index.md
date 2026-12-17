@@ -45,6 +45,11 @@
 | API-USER-3 | `API-USER-3.md` | `GET /api/users/me/language` — 내 언어 설정 조회 | #99 |
 | API-USER-4 | `API-USER-4.md` | `POST /api/users/me/language` — 내 언어 설정 변경 | #99 |
 
+## 2026-12-17 인증 오류
+
+[API-AUTH-3 확장](https://app.notion.com/p/9f9c5d76f41e4b8f873708cc73fe9738)에 따라 보호 API와 갱신의 HTTP 401에 확인된 세션 오류 코드를 담는다.
+[오류 코드](../README.md#세션-종료-사유)를 참고한다.
+
 ## 2026-12-17 앱·웹 독립 세션 (API-AUTH-1~5, API-USER-2)
 
 고정 명세 이후 개정된 GTA의 [Google](https://app.notion.com/p/3911d7341cda8031852cc468840dad85)·[Apple](https://app.notion.com/p/c91d4b21118a40c29dca8c4090f88c29) 로그인, [토큰 재발급](https://app.notion.com/p/9f9c5d76f41e4b8f873708cc73fe9738), [현재 로그아웃](https://app.notion.com/p/3296a32f4fc348f1bbd1429b299fbdc4), [전체 로그아웃](https://app.notion.com/p/4391d7341cda8160ad97ef3280fc0f75), [회원탈퇴](https://app.notion.com/p/722e73f1778d4cb6950db02d5c36a973)를 적용한다.
@@ -119,7 +124,7 @@ SPEC `a816a75`("header app version 및 myrealtrip api 서버 분리 api 추가")
 MRT-3/4 의 `reviewScore`는 명세가 "string, number 또는 null — 현재 Client 타입 유지"라 공급자 값을 타입 그대로 넘긴다
 (`Object`, String 또는 Number 만). 모든 쿼리 파라미터는 문자열로 받아 `MyRealTripRequests`가 엄격히 해석한다(정수는
 소수·문자열 거부, 날짜는 `YYYY-MM-DD` 만). `imageUrl`·`totalCount` 미제공은 생략이 아니라 명시적 `null` 이다.
-MRT 보호 요청도 공통 인증 정책을 따른다.
+MRT 보호 요청도 공통 인증 정책을 따른다. 세션 사유는 `data.code`로 구분한다.
 
 **선행 조건:** 파트너 API 는 등록된 공인 IP 에서만 호출을 받는다. BE 송신 IP(NAT) 등록은 인프라 담당이며
 미등록이면 파트너 401/403 → BE 502 로 드러난다.

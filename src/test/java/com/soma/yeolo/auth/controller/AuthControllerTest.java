@@ -235,7 +235,7 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.message").value("Refresh Token이 유효하지 않거나 만료되었습니다."))
-                .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
+                .andExpect(jsonPath("$.data.code").value("INVALID_REFRESH_TOKEN"));
     }
 
     @Test
@@ -246,7 +246,7 @@ class AuthControllerTest {
         mockMvc.perform(post("/api/auth/refresh"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
+                .andExpect(jsonPath("$.data.code").value("INVALID_REFRESH_TOKEN"));
     }
 
     @Test

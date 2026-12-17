@@ -123,7 +123,7 @@ public class AuthService {
                 && !tasteProfileRepository.existsByUserId(userId);
     }
 
-    /** API-AUTH-3. Refresh Token을 검증하고 해당 세션의 토큰을 교체한다. */
+    /** API-AUTH-3. JWT가 유효한 경우에만 세션 종료와 계정 탈퇴를 구분한다. */
     public TokenRefreshResponse refresh(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);

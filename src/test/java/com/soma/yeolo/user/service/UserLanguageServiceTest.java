@@ -129,7 +129,7 @@ class UserLanguageServiceTest {
 
         assertThatThrownBy(() -> service("ko", "en").updateLanguage(userId, "en"))
                 .isInstanceOf(BusinessException.class)
-                .extracting("errorCode").isEqualTo(ErrorCode.UNAUTHORIZED);
+                .extracting("errorCode").isEqualTo(ErrorCode.ACCOUNT_WITHDRAWN);
         assertThat(user.getLanguage()).isNull();
         assertThat(user.isWithdrawn()).isTrue();
     }

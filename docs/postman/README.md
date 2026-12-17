@@ -92,10 +92,10 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
 전용 테스트 계정으로 FE → BE 요청에 `X-Client-Platform: {{platform}}`을 추가합니다.
 
 1. 두 번 로그인해 세션 A와 B의 토큰 쌍을 따로 보관합니다. 같은 플랫폼에서도 두 세션이 모두 유효해야 합니다.
-2. A의 Refresh Token을 재발급하면 A의 이전 Refresh Token은 401을 반환하고, B의 기존 Access Token은 계속 사용할 수 있습니다.
-3. A의 Access Token으로 `POST {{baseUrl}}/api/auth/logout`을 호출하면 A의 갱신 전후 Access Token과 최신 Refresh Token이 모두 401을 반환해야 합니다.
+2. A의 Refresh Token을 재발급하면 A의 이전 Refresh Token은 401과 `data.code=INVALID_REFRESH_TOKEN`을 반환하고, B의 기존 Access Token은 계속 사용할 수 있습니다.
+3. A의 Access Token으로 `POST {{baseUrl}}/api/auth/logout`을 호출하면 A의 갱신 전후 Access Token과 최신 Refresh Token이 모두 401과 `data.code=SESSION_REVOKED`를 반환해야 합니다.
 4. 한 번 더 로그인한 뒤 B의 Access Token으로 `POST {{baseUrl}}/api/auth/logout-all`을 호출합니다. 본문은 생략합니다. HTTP 200과 `{"status":200,"message":"전체 기기 로그아웃 성공","data":null}`을 확인합니다.
-5. B와 마지막 세션 모두 `GET /api/users/me/language` 및 토큰 재발급에서 401을 반환해야 합니다. 확인 후 로컬 토큰을 비웁니다.
+5. B와 마지막 세션 모두 `GET /api/users/me/language` 및 토큰 재발급에서 401과 `data.code=SESSION_REVOKED`를 반환해야 합니다. 확인 후 로컬 토큰을 비웁니다.
 
 ## 4. 실행 순서
 

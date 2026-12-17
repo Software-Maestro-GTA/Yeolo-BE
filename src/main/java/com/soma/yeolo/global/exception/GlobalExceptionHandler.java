@@ -21,7 +21,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
- * 전역 예외 핸들러. 오류는 공통 봉투에 담는다. 실행 중인 작업을 복구하는 409에만 작업 정보를 포함한다.
+ * 전역 예외 핸들러. 오류는 공통 봉투에 담는다. 세션 오류와 진행 중인 작업 충돌은 data에 복구 정보를 포함한다.
  *
  * <p>봉투는 {@link #envelope} 한 곳에서 만들고 <b>Content-Type 을 JSON 으로 고정한다.</b> SSE 엔드포인트
  * (코스 생성·취향 분석)로 오는 요청은 {@code Accept: text/event-stream}인데, 검증 실패처럼 핸들러
@@ -44,14 +44,15 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e, HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> handleBusiness(
+            BusinessException e, HttpServletResponse response) {
         ErrorCode code = e.getErrorCode();
         if (code.getHttpStatus().is5xxServerError()) {
             log.error("BusinessException(5xx): {}", code, e);
         } else {
             log.warn("BusinessException: {} - {}", code, e.getMessage());
         }
-        return envelope(code.getHttpStatus(), code.getMessage(), response);
+        return envelope(code.getHttpStatus(), code.getMessage(), code.sessionDetails(), response);
     }
 
     /**

@@ -50,7 +50,7 @@ public class UserLanguageService implements UserLanguageReader {
         User user = userRepository.findForUpdateById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
         if (!user.isActive()) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(user.isWithdrawn() ? ErrorCode.ACCOUNT_WITHDRAWN : ErrorCode.UNAUTHORIZED);
         }
         user.updateLanguage(code);
         return code;

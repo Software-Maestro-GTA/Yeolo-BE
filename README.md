@@ -62,6 +62,20 @@ EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub \
 
 기본 포트에서 기동한 뒤 `curl -fsS http://localhost:8080/actuator/health/readiness`로 상태를 확인할 수 있습니다.
 
+## 세션 종료 사유
+
+보호 요청과 토큰 재발급의 HTTP 401은 확인 가능한 사유를 `data.code`에 담습니다.
+
+| 코드 | 조건 | 클라이언트 처리 |
+| --- | --- | --- |
+| `ACCESS_TOKEN_EXPIRED` | 서명과 용도를 확인한 Access Token 만료 | 세션별 한 번만 갱신하고 원래 요청을 재시도 |
+| `SESSION_REVOKED` | 유효한 토큰의 로그인 세션이 종료됨 | 해당 세션 종료 |
+| `ACCOUNT_WITHDRAWN` | 검증한 토큰의 소유자가 탈퇴함 | 해당 세션 종료 |
+| `INVALID_REFRESH_TOKEN` | 갱신 토큰 누락, 만료, 무효 또는 재사용 | 해당 세션 종료 |
+
+보호 요청에서 토큰이 없거나 서명·용도·종료 사유를 확인하지 못하면 `data`는 `null`입니다.
+로그인에서 발생한 OAuth 오류에도 계정 상태를 표시하지 않습니다.
+
 ## 앱과 웹의 OAuth 로그인
 
 [Notion GTA 인증 명세](https://app.notion.com/p/3911d7341cda808c812deeeb162ac88d)에 맞춰 Google·Apple 로그인에

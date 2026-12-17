@@ -1,6 +1,7 @@
 package com.soma.yeolo.global.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
@@ -68,7 +69,18 @@ public class JwtTokenProvider {
 
     /** 같은 키로 서명하는 두 토큰의 용도를 구분하고, 전환 전 sid 없는 토큰도 거절한다. */
     private SessionIdentity parse(String token, String expectedType) {
-        Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+        Claims claims;
+        try {
+            claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+        } catch (ExpiredJwtException expired) {
+            // 서명 검증 후 만료된 JWT라도 용도와 세션 식별자를 확인해야 만료 사유를 공개할 수 있다.
+            identity(expired.getClaims(), expectedType);
+            throw expired;
+        }
+        return identity(claims, expectedType);
+    }
+
+    private SessionIdentity identity(Claims claims, String expectedType) {
         if (!expectedType.equals(claims.get(CLAIM_TYPE, String.class))
                 || claims.getExpiration() == null || claims.getSubject() == null
                 || claims.get("sid") == null

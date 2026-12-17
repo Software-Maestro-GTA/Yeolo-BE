@@ -80,7 +80,7 @@ class RefreshTokenServiceTest {
         when(withdrawn.isWithdrawn()).thenReturn(true);
         when(users.findForUpdateById(session.userId())).thenReturn(Optional.of(withdrawn));
         assertThatThrownBy(() -> service.logoutAll(session))
-                .isInstanceOf(BusinessException.class).extracting("errorCode").isEqualTo(ErrorCode.UNAUTHORIZED);
+                .isInstanceOf(BusinessException.class).extracting("errorCode").isEqualTo(ErrorCode.ACCOUNT_WITHDRAWN);
         verify(users).findForUpdateById(session.userId());
         verifyNoInteractions(sessions);
     }

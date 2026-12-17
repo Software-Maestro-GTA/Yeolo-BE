@@ -96,12 +96,13 @@ class UserControllerTest {
         var session = new SessionIdentity(userId, UUID.randomUUID());
         when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
         when(sessions.isActive(session)).thenReturn(false);
+        when(sessions.inactiveReason(session)).thenReturn(ErrorCode.ACCOUNT_WITHDRAWN);
 
         mockMvc.perform(delete("/api/users/me")
                         .header("Authorization", "Bearer valid-token"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.data").value(Matchers.nullValue()));
+                .andExpect(jsonPath("$.data.code").value("ACCOUNT_WITHDRAWN"));
 
         verify(userWithdrawalService, never()).withdraw(userId);
     }

@@ -76,7 +76,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void 비즈니스_예외는_ErrorCode의_상태와_메시지를_그대로_내보낸다() {
-        ResponseEntity<ApiResponse<Void>> response =
+        ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> response =
                 handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -88,7 +88,7 @@ class GlobalExceptionHandlerTest {
     /** #107: 봉투는 요청 Accept 와 무관하게 JSON 으로 고정된다. */
     @Test
     void 봉투의_Content_Type은_JSON으로_고정된다() {
-        ResponseEntity<ApiResponse<Void>> response =
+        ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> response =
                 handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST), new MockHttpServletResponse());
 
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);

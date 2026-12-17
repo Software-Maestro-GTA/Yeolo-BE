@@ -32,6 +32,9 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Refresh Token이 유효하지 않거나 만료되었습니다."),
 
     // Auth / JWT (보호 리소스 공통)
+    ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "Access Token이 만료되었습니다."),
+    SESSION_REVOKED(HttpStatus.UNAUTHORIZED, "로그인 세션이 종료되었습니다."),
+    ACCOUNT_WITHDRAWN(HttpStatus.UNAUTHORIZED, "탈퇴한 계정입니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
 
     // 사용자 선호 - MBTI (API-PREF-1 / FUN-8)
@@ -112,6 +115,17 @@ public enum ErrorCode {
 
     private final HttpStatus httpStatus;
     private final String message;
+
+    public record SessionDetails(String code) {}
+
+    /** OAuth 실패, 미인증, 서명·용도를 확인하지 못한 토큰에는 세션 정보를 노출하지 않는다. */
+    public SessionDetails sessionDetails() {
+        return switch (this) {
+            case ACCESS_TOKEN_EXPIRED, SESSION_REVOKED, ACCOUNT_WITHDRAWN, INVALID_REFRESH_TOKEN ->
+                    new SessionDetails(name());
+            default -> null;
+        };
+    }
 
     /**
      * 검증 애너테이션(컴파일 타임 상수가 필요)과 에러 코드가 같은 문구를 쓰도록 한 곳에 둔다.

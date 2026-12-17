@@ -19,6 +19,8 @@ import com.soma.yeolo.auth.service.RefreshTokenService;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.security.JwtProperties;
+import com.soma.yeolo.global.security.JwtTokenProvider;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.global.security.TokenHasher;
 import com.soma.yeolo.user.client.ProfileImageStorage;
 import io.jsonwebtoken.Jwts;
@@ -56,6 +58,44 @@ class SessionIntegrationTest {
     @MockitoBean ProfileImageStorage images;
 
     private record Tokens(ClientPlatform platform, UUID userId, UUID sid, String access, String refresh, String jti) {}
+
+    @Test
+    void 현재_세션의_만료된_액세스만_만료_코드를_주고_토큰_용도와_서명을_검증한다() throws Exception {
+        var phone = login("token-expiry", IOS);
+        var session = new SessionIdentity(phone.userId, phone.sid);
+        var expired = new JwtTokenProvider(new JwtProperties(jwt.secret(), -60000, -60000));
+        String access = expired.createAccessToken(session);
+        String refresh = expired.createRefreshToken(session).token();
+        String path = "/api/users/me/language";
+        mvc.perform(get(path).header("Authorization", "Bearer " + access)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.data.code").value("ACCESS_TOKEN_EXPIRED"));
+        for (String invalid : List.of(refresh, phone.refresh, "bad.token", access.substring(0, access.lastIndexOf('.') + 1) + "AAAA")) {
+            mvc.perform(get(path).header("Authorization", "Bearer " + invalid)).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
+        }
+        for (String invalid : List.of(refresh, phone.access, "bad.token")) {
+            mvc.perform(post("/api/auth/refresh").header("Authorization", "Bearer " + invalid))
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.data.code").value("INVALID_REFRESH_TOKEN"));
+        }
+        mvc.perform(get("/api/locations/countries").header("Authorization", "Bearer " + access))
+                .andExpect(status().isOk());
+        assertActive(phone);
+    }
+
+    @Test
+    void 전체_로그아웃과_회원탈퇴를_다른_기기의_보호_요청과_갱신에서_구분한다() throws Exception {
+        for (boolean withdraw : List.of(false, true)) {
+            var phone = login("end-" + withdraw, ANDROID);
+            var browser = login("end-" + withdraw, WEB);
+            var end = withdraw ? delete("/api/users/me") : post("/api/auth/logout-all");
+            mvc.perform(authorized(end, phone)).andExpect(status().isOk());
+            String expected = withdraw ? "ACCOUNT_WITHDRAWN" : "SESSION_REVOKED";
+            mvc.perform(authorized(get("/api/users/me/language"), browser)).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.data.code").value(expected));
+            mvc.perform(refresh(browser)).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.data.code").value(expected));
+        }
+    }
 
     @Test
     void 동시에_첫_로그인한_앱과_웹은_하나의_계정에_서로_다른_세션을_받는다() throws Exception {
@@ -97,7 +137,8 @@ class SessionIntegrationTest {
         assertThat(renewed.access).isNotEqualTo(phone.access);
         assertThat(renewed.jti).isNotEqualTo(phone.jti);
         assertStored(renewed);
-        mvc.perform(refresh(phone)).andExpect(status().isUnauthorized());
+        mvc.perform(refresh(phone)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.data.code").value("INVALID_REFRESH_TOKEN"));
 
         // 구버전 클라이언트가 본문에 다른 세션의 토큰을 보내도 종료 대상은 Access Token이 결정한다.
         mvc.perform(authorized(post("/api/auth/logout"), renewed).contentType(MediaType.APPLICATION_JSON)
@@ -109,7 +150,8 @@ class SessionIntegrationTest {
         for (String path : List.of("/api/courses/generation/{id}/events",
                 "/api/users/me/taste-profile/analysis/{id}/events")) {
             mvc.perform(authorized(get(path, UUID.randomUUID()), renewed).accept(MediaType.TEXT_EVENT_STREAM))
-                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401))
+                    .andExpect(jsonPath("$.data.code").value("SESSION_REVOKED"));
         }
         assertActive(tablet);
         assertActive(browser);
@@ -154,6 +196,10 @@ class SessionIntegrationTest {
         var mismatch = login("mismatch", ANDROID);
         jdbc.update("update refresh_tokens set user_id = ? where id = ?", expired.userId, mismatch.sid);
         assertRejected(mismatch);
+        for (var ambiguous : List.of(mismatch, inactive)) {
+            mvc.perform(authorized(get("/api/users/me/language"), ambiguous)).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
+        }
     }
 
     @Test

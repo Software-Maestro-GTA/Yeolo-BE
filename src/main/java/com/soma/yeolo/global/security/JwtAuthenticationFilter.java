@@ -1,5 +1,7 @@
 package com.soma.yeolo.global.security;
 
+import com.soma.yeolo.global.exception.ErrorCode;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -36,20 +38,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = resolveToken(request);
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            SessionIdentity session = parseAccessToken(token);
+            SessionIdentity session = parseAccessToken(request, token);
             if (session != null && sessions.isActive(session)) {
                 // 기존 컨트롤러의 @AuthenticationPrincipal UUID 계약은 그대로 유지한다.
                 var authentication = new UsernamePasswordAuthenticationToken(session.userId(), null, List.of());
                 authentication.setDetails(session);
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+            } else if (session != null) {
+                request.setAttribute(RestAuthenticationEntryPoint.FAILURE, sessions.inactiveReason(session));
             }
         }
         filterChain.doFilter(request, response);
     }
 
-    private SessionIdentity parseAccessToken(String token) {
+    private SessionIdentity parseAccessToken(HttpServletRequest request, String token) {
         try {
             return jwtTokenProvider.parseAccessToken(token);
+        } catch (ExpiredJwtException expired) {
+            request.setAttribute(RestAuthenticationEntryPoint.FAILURE, ErrorCode.ACCESS_TOKEN_EXPIRED);
+            return null;
         } catch (JwtException | IllegalArgumentException e) {
             // 인증 실패는 SecurityFilterChain이 처리한다. 토큰이나 클레임은 로그에 남기지 않는다.
             log.debug("Invalid access token");

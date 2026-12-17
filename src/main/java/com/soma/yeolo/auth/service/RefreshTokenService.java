@@ -45,11 +45,30 @@ public class RefreshTokenService implements RefreshTokenRevoker, ActiveSessionCh
         return sessions.isActive(session.sessionId(), session.userId(), Instant.now());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public ErrorCode inactiveReason(SessionIdentity session) {
+        var user = users.findById(session.userId()).orElse(null);
+        if (user == null) return ErrorCode.UNAUTHORIZED;
+        if (user.isWithdrawn()) return ErrorCode.ACCOUNT_WITHDRAWN;
+        if (!user.isActive()) return ErrorCode.UNAUTHORIZED;
+
+        // 소유자가 다른 경우에는 세션이 폐기됐다고 추측하지 않는다.
+        var stored = sessions.findById(session.sessionId());
+        if (stored.isEmpty()) return ErrorCode.SESSION_REVOKED;
+        var row = stored.get();
+        return row.getUserId().equals(session.userId()) && !row.getExpiresAt().isAfter(Instant.now())
+                ? ErrorCode.SESSION_REVOKED : ErrorCode.UNAUTHORIZED;
+    }
+
     /** 검증부터 교체까지 행 잠금을 유지한다. 갱신 경로에서는 절대로 세션을 새로 만들지 않는다. */
     @Transactional
     public TokenRefreshResponse rotate(SessionIdentity session, String rawToken) {
         RefreshToken stored = sessions.lockActive(session.sessionId(), session.userId(), Instant.now())
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+                .orElseThrow(() -> {
+                    ErrorCode reason = inactiveReason(session);
+                    return new BusinessException(reason == ErrorCode.UNAUTHORIZED ? ErrorCode.INVALID_REFRESH_TOKEN : reason);
+                });
         if (!stored.getExpiresAt().isAfter(Instant.now())
                 || !stored.getTokenHash().equals(TokenHasher.sha256Hex(rawToken))) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
@@ -63,17 +82,17 @@ public class RefreshTokenService implements RefreshTokenRevoker, ActiveSessionCh
     @Transactional
     public void logout(SessionIdentity session) {
         if (sessions.deleteSession(session.sessionId(), session.userId()) != 1) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(inactiveReason(session));
         }
     }
 
     @Transactional
     public void logoutAll(SessionIdentity session) {
         if (lockUser(session.userId()).isWithdrawn()) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
         }
         if (!isActive(session)) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+            throw new BusinessException(inactiveReason(session));
         }
         sessions.deleteAllForUser(session.userId());
     }

@@ -108,6 +108,7 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 ## 3. 인증 (OAuth2 + JWT)
 
+- 보호 요청은 인증 필터가 확인한 사유를 요청 속성으로 전달하고 접근 거절 시에만 `RestAuthenticationEntryPoint`가 401을 응답한다. 갱신의 401은 전역 예외 핸들러에서 같은 [세션 오류 코드](../README.md#세션-종료-사유)를 사용한다.
 - Google·Apple의 플랫폼별 콜백 허용 목록과 클라이언트 설정은 [OAuth 로그인](../README.md#앱과-웹의-oauth-로그인)을 따른다.
 - 로그인마다 UUID를 발급해 두 JWT의 `sid`와 `refresh_tokens.id`에 사용한다. 각 행은 `user_id`, `platform`, Refresh Token의 SHA-256 해시와 `expires_at`을 가진다. 사용자당 세션 수에 제한을 두지 않는다.
 - Access Token은 기본 1시간이다. `JwtAuthenticationFilter`가 JWT 서명·용도·만료를 검사한 뒤 `ActiveSessionChecker`로 활성 사용자와 해당 사용자의 미만료 세션을 확인한다. 인증 주체는 기존 UUID이며 상세 정보에 검증한 `SessionIdentity`를 보관한다.
