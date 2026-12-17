@@ -75,7 +75,7 @@
 
 ### 배포 전 확인
 
-1. dev와 prod 모두 [jobs.sql](ddl/jobs.sql)을 적용한다. Hibernate의 `update`만으로는 실행 중인 작업에 한정된 유일 인덱스가 생성되지 않는다. 기존 `places` 테이블과 데이터는 건드리지 않는다.
+1. BE 기동 시 [Flyway V1](../src/main/resources/db/migration/V1__create_jobs.sql)이 `jobs`와 `RUNNING` 전용 유일 인덱스를 자동으로 적용한다. 기존 DB는 대상 스키마와 DDL 권한을 확인하고, 같은 사용자·종류에 실행 중인 작업이 여러 건이면 먼저 상태를 확인한다. [적용 및 검증 방법](../README.md#jobs-테이블과-flyway)을 참고한다.
 2. 기본 실행 제한은 코스와 취향 각각 9분이다. `JOBS_COURSE_TIMEOUT`과 `JOBS_TASTE_TIMEOUT`으로 조정한다. 연결 종료만으로 작업이 취소되지는 않는다.
 3. PostgreSQL 알림을 위해 인스턴스별 DB 연결 한 개를 유지한다. 세션이 유지되는 연결을 사용한다. 알림 연결이 끊기면 5초마다 최신 상태를 확인한다. 이때 중간 단계 일부는 건너뛸 수 있다. 단일 인스턴스에서 알림을 끄려면 `JOBS_POSTGRES_NOTIFY=false`를 사용한다.
 

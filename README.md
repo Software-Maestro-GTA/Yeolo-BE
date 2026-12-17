@@ -63,6 +63,38 @@ EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub \
 
 기본 포트에서 기동한 뒤 `curl -fsS http://localhost:8080/actuator/health/readiness`로 상태를 확인할 수 있습니다.
 
+## jobs 테이블과 Flyway
+
+PostgreSQL에서 BE를 기동하면 Hibernate 초기화 전에 [Flyway V1](src/main/resources/db/migration/V1__create_jobs.sql)이
+`jobs` 테이블과 인덱스를 준비합니다. `uq_jobs_running_user_type`은 `RUNNING` 행에만 적용됩니다.
+한 사용자가 코스 생성과 취향 분석을 한 건씩 동시에 실행할 수 있고, 종료된 작업은 새 작업을 막지 않습니다.
+
+- 빈 DB에서는 V1부터 실행합니다. 기존 테이블이 있고 Flyway 이력이 없는 DB는 버전 0을 기록한 뒤 V1을 적용합니다.
+  최초 기동 전 연결할 DB·스키마와 테이블 및 인덱스 생성 권한을 확인하세요.
+- 재기동 시에는 `flyway_schema_history`의 적용 이력과 체크섬을 검사합니다. 적용한 SQL은 유지하고 후속 변경은 V2부터 새 파일에 작성합니다.
+- V1은 `jobs`만 관리합니다. 다른 테이블은 로컬에서는 Hibernate `update`로 생성합니다.
+  `JPA_DDL_AUTO=validate`인 환경은 나머지 테이블을 미리 준비해야 합니다.
+
+기존에 같은 사용자와 작업 종류에 `RUNNING` 행이 여러 건이거나 동명 인덱스의 정의가 다르면 기동이 중단됩니다.
+마이그레이션은 작업을 삭제하거나 상태를 바꾸지 않습니다. 아래 쿼리로 충돌을 확인하고 실제 작업 상태와 인덱스 정의를 점검한 뒤 재시작합니다.
+
+```sql
+SELECT user_id, job_type, count(*)
+FROM jobs WHERE status = 'RUNNING'
+GROUP BY user_id, job_type HAVING count(*) > 1;
+
+SELECT indexdef FROM pg_indexes
+WHERE schemaname = current_schema() AND tablename = 'jobs' AND indexname = 'uq_jobs_running_user_type';
+```
+
+H2 단위 테스트에서는 PostgreSQL 전용 SQL을 실행하지 않습니다. 다음 통합 검사는 네트워크가 격리된 일회용
+PostgreSQL 17과 BE 컨테이너로 신규 생성, 재기동, 기존 작업 보존, 중복 거절과 인덱스 충돌을 확인합니다.
+
+```bash
+docker build -t yeolo-be-jobs-test .
+bash scripts/test-jobs-migration.sh yeolo-be-jobs-test
+```
+
 ## 프로필 사진용 OCI Object Storage
 
 기본값 `PROFILE_IMAGE_PROVIDER=stub`은 가상 URL만 반환하므로 실제 사진은 열리지 않습니다.

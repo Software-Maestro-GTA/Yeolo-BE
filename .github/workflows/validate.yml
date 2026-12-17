@@ -31,3 +31,8 @@ jobs:
 
       - name: Run repository validation
         run: bash .agents/hooks/test.sh
+
+      - name: Verify Flyway migration on PostgreSQL
+        run: |
+          docker build -t yeolo-be-jobs-test .
+          bash scripts/test-jobs-migration.sh yeolo-be-jobs-test
