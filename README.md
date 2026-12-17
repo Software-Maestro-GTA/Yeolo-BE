@@ -20,14 +20,30 @@ mkdir -p config
 cp -n src/main/resources/application-local.properties.example config/application-local.properties
 ```
 
-`config/application-local.properties`에 로컬 DB 접속 정보와 32바이트 이상의 JWT 키를 설정합니다. 기존 설정이 `src/main/resources/`에 있다면 내용을 새 경로로 옮깁니다. Gradle 테스트는 테스트 클래스패스의 설정과 H2를 사용합니다. 코스 생성·역지오코딩·환율·프로필 이미지에 스텁을 쓰려면 다음과 같이 실행합니다. 성향 분석 등 실제 연동을 확인하는 기능에는 각 서비스의 로컬 설정이 필요합니다.
+`config/application-local.properties`에 로컬 DB 접속 정보와 32바이트 이상의 JWT 키를 설정합니다. 기존 설정이 `src/main/resources/`에 있다면 내용을 새 경로로 옮깁니다. Gradle 테스트는 테스트 클래스패스의 설정과 H2를 사용합니다. 역지오코딩·환율·프로필 이미지에 스텁을 쓰려면 다음과 같이 실행합니다. 코스 생성과 취향 분석에는 AI 서버가 필요합니다.
 
 ```bash
-AI_COURSE_PROVIDER=stub EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub \
+EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub \
   ./gradlew bootRun --args='--spring.profiles.active=local --geocode.provider=stub'
 ```
 
 기본 포트에서 기동한 뒤 `curl -fsS http://localhost:8080/actuator/health/readiness`로 상태를 확인할 수 있습니다.
+
+## 코스 상세의 일차별 지도 설정 (선택)
+
+Google Cloud에서 [Maps Static API](https://developers.google.com/maps/documentation/maps-static/start)를 활성화합니다.
+Docker는 `Yeolo-BE/.env`에, 직접 실행할 때는 BE 환경변수에, 배포할 때는 GitHub의 dev·prod 환경별 Secrets에 두 값을 설정합니다.
+
+- `GOOGLE_STATIC_MAPS_API_KEY`는 지도 URL에 공개됩니다. Maps Static API만 허용하는 전용 키를 발급하고
+  서명 없는 요청 할당량을 0으로 설정합니다. 역지오코딩용 `GOOGLE_MAPS_API_KEY`는 재사용하지 않습니다.
+- `GOOGLE_STATIC_MAPS_SIGNING_SECRET`은 같은 프로젝트의 [URL 서명 비밀키](https://developers.google.com/maps/documentation/maps-static/digital-signature)입니다.
+  BE에서만 사용하고 앱, 저장소, 응답, 로그에 노출하지 않습니다.
+
+설정을 바꾸면 Docker는 `bash scripts/dev.sh`로 다시 시작하고, 직접 실행 중인 BE는 재시작합니다.
+기존 코스도 다시 조회하면 지도가 적용됩니다. 일차별 지도에서 공항(`AIRPORT`, `공항`)은 제외하고 나머지 장소는 일정의 방문 번호를 유지합니다.
+공항만 있는 날은 지도를 생략합니다. BE는 공항을 제외한 최대 15개 장소의 `placeId`로 URL을 만들고
+이미지와 URL은 코스에 저장하지 않습니다. 설정이 누락되거나 URL을 구성할 수 없는 날은 `mapImageUrl`이 `null`입니다.
+앱에서 이미지 요청에 실패해도 일정은 유지되고 Google 지도 링크를 사용할 수 있습니다. 이미지 요청 시 비용이 발생할 수 있습니다.
 
 ## 명세 조회
 

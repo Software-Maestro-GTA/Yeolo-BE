@@ -8,7 +8,7 @@ import java.util.UUID;
 /**
  * 저장된 코스 조회 결과 (API-COURSE-2 / API-COURSE-3). 신규 저장용 {@link Course}와 달리 부여된
  * 식별자·생성 시각 등 영속 이후의 권위 값을 함께 담는 읽기 전용 모델이다. 일자·방문지 전체는
- * {@code itineraryJson}(원본 JSON)에 보존되어 있으며, 상세 응답 조립 시 파싱해 전달한다.
+ * {@code itineraryJson}에 보존되어 있으며, 상세 응답 조립 시 파싱해 전달한다.
  *
  * @param courseId           코스 식별자
  * @param userId             소유자 식별자
@@ -21,7 +21,7 @@ import java.util.UUID;
  * @param totalDays          총 여행 일수
  * @param totalCost          코스 전체 예상 비용 (개정 전 코스는 null)
  * @param tags               코스 태그
- * @param itineraryJson      일자·방문지·순서 전체 (itinerary 원본 JSON)
+ * @param itineraryJson      일자별 방문 순서와 Google Place ID를 포함한 일정 JSON
  * @param createdAt          생성 시각 (UTC)
  */
 public record SavedCourse(

@@ -1,3 +1,4 @@
+-- 2026-12 P0부터 사용하지 않는 과거 DDL. 신규 환경에는 적용하지 않는다.
 -- TSK-38 (#48) 장소 상세 조회 — dev/prod 배포 전 선적용 DDL
 -- dev(ddl-auto=update)는 배포 시 Hibernate가 이 테이블을 자동 생성하므로 수동 적용이 필요 없다.
 -- prod(ddl-auto=validate)는 자동 생성하지 않으므로, 배포 전에 직접 적용해야 파드가 기동한다.

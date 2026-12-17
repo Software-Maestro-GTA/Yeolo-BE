@@ -106,6 +106,12 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
 
 - `03`의 **사진 분석 동의**를 안 하면 `04`의 성향 분석이 403으로 막힙니다.
 - `05` 코스 생성은 MBTI 또는 성향 프로필 중 하나만 있어도 됩니다.
+- `02. Location`의 국가 목록 195개와 각국 도시 목록에서 고른 이름을 `05`의 목적지로 사용합니다.
+  새 작업에 `일본 / 서울` 또는 `일본 / 도쿄역`을 보내면 SSE 연결과 AI 호출 전에 HTTP 400으로 거절됩니다.
+- `05` 코스 상세(API-COURSE-2)의 `data.course.itinerary.days[]`에서 `stops[].place.placeId`가 AI가 제공한 Google Place ID인지 확인합니다.
+  [정적 지도 설정](../../README.md#코스-상세의-일차별-지도-설정-선택) 후 공항을 제외한 유효한 장소가 1~15개인 날은 `mapImageUrl`에 서명된 HTTPS URL이 있고 마커가 원래 방문 번호를 유지하는지 확인합니다.
+  공항만 있는 날은 `mapImageUrl`이 `null`이고 `stops`에는 공항이 남아 있어야 합니다.
+  설정이 빠지거나 URL을 만들 수 없는 날은 `null`이고 일정은 그대로 조회됩니다. 응답 예시나 공유 변수에 실제 지도 URL과 키를 저장하지 마세요.
 - `08`은 `05`가 저장한 `courseId`가 있어야 합니다. `05` 끝의 코스 삭제를 이미 돌렸다면 코스를
   다시 만들어야 합니다.
 - `02. Location`은 인증이 필요 없어 아무 때나 호출 가능합니다.
@@ -184,40 +190,41 @@ Postman 버전에 따라 이벤트가 실시간으로 흐르지 않고 **스트�
 
 ```bash
 TOKEN=<accessToken>
+JOB_ID=$(uuidgen)
 curl -N -X POST http://localhost:8080/api/courses \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -H 'Accept: text/event-stream' \
+  -H "Idempotency-Key: $JOB_ID" \
   -d '{"destinationCountry":"일본","destinationCity":"도쿄","startDate":"2026-09-01","totalDays":3,"budget":500000}'
 ```
 
 또한 LLM 분석이 실측 80초대라 Postman 기본 요청 타임아웃에 걸릴 수 있습니다 —
 **Settings → General → Request timeout**을 `0`(무제한)으로 두세요.
 
-> ⚠️ **취향 분석 근거 기준(2026-10-17 AI 개정, Yeolo-AI #58).** AI는 **서로 다른 관심 그룹 3개**
-> (문화·쇼핑·미식·자연 등)가 각각 **3방문 이상 + 서로 다른 날짜 2일 이상**일 때만 LLM 분석으로
-> 넘어갑니다. 같은 장소에서 2시간 안에 찍은 사진은 1방문으로 합쳐집니다. 미달이면 AI가 LLM 호출
-> 없이 400 `분석 가능한 기록이 부족해요. 다른 날짜와 장소의 사진을 추가해 주세요.`를 돌려주고,
-> BE는 현재 AI의 4xx/5xx를 모두 `AI_ANALYSIS_ERROR`(500)로 감싸 SSE `error`로 내보냅니다. 그래서
-> 사진 2장짜리 옛 본문은 prod·dev 모두에서 **500**이 났습니다(2026-10-18). 컬렉션 본문은 오사카 성
-> (문화)·다카시마야 오사카(쇼핑+미식)를 3일에 걸쳐 10장 찍은 데이터로 바꿔 두었고, 본문을 줄이거나
-> 날짜를 하루로 모으면 다시 걸립니다. 500이 나면 WAS 로그의 `AI behavior analysis rejected`
-> 줄에서 AI가 돌려준 status·message를 먼저 보세요.
+### 작업 복구 확인
+
+- 코스 `totalDays`는 `3`처럼 양의 정수로 보냅니다. `3.0`, `3.5`, `"3"`은 작업을 시작하기 전에 HTTP 400으로 거절합니다. `budget`은 소수를 허용합니다.
+- 한 작업에서 같은 `step`과 같은 `message`의 조합은 한 번만 표시됩니다. 재구독 시에는 최신 진행 상태부터 받습니다. `:keepalive` 주석은 유휴 타이머만 갱신합니다.
+- 앱처럼 새 요청마다 UUID를 한 번 만들고 POST 헤더에 넣습니다. 키를 생략하면 구버전 단일 SSE로 동작합니다.
+- 같은 키와 같은 요청을 다시 보내면 새 작업을 만들지 않습니다. 본문을 바꾸면 HTTP 409와 `data: null`을 반환합니다.
+- 같은 작업 종류에 다른 키를 보내면 진행 중인 작업이 있는 경우 HTTP 409와 `data.code = JOB_ALREADY_RUNNING`을 반환합니다. 이때 받은 `data.jobId`로 아래 GET을 구독합니다.
+- 코스는 `GET /api/courses/generation/{jobId}/events`, 취향 분석은 `GET /api/users/me/taste-profile/analysis/{jobId}/events`로 연결합니다. 시작할 때와 같은 계정의 인증 헤더와 `Accept: text/event-stream`을 사용합니다.
+- 완료·실패 후 24시간 동안 최종 이벤트 한 건을 재조회할 수 있습니다. 404일 때는 POST를 자동 반복하지 않습니다.
+- 취향 분석은 서로 다른 사진 ID를 보내세요. 역지오코딩 전 최대 20건을 선별하고, 유효한 사진이 5건 미만이면 SSE `error`로 `status: 400`을 받습니다. 원본 사진과 위치 메타데이터는 작업에 저장하지 않습니다.
 
 ## 6. 외부 의존 없이 돌려보기 (로컬을 쓸 때만 — 평소엔 불필요)
 
 dev 서버는 provider가 이미 설정돼 있어 이 절은 로컬로 바꿨을 때만 씁니다.
-AI 서버·지도 API 없이 흐름만 확인하려면 provider를 stub으로 띄웁니다.
+지도 API 없이 사진 전처리를 확인하려면 역지오코딩 스텁으로 띄웁니다.
 
 ```bash
-AI_COURSE_PROVIDER=stub \
 GEOCODE_PROVIDER=stub \
 PROFILE_IMAGE_PROVIDER=stub \
 ./gradlew bootRun
 ```
 
-stub은 외부 호출 없이 합성 결과를 돌려주므로, 프로필 이미지 URL은 열리지 않고 장소 좌표는
-실제 위치가 아닙니다 — 정상입니다.
+역지오코딩 스텁은 고정된 주소를 사용합니다. AI 서버는 별도로 준비해야 합니다.
 
 ## 7. dev 서버 대상으로 테스트
 

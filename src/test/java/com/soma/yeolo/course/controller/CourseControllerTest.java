@@ -20,6 +20,8 @@ import com.soma.yeolo.global.sse.SseSliceTestConfig;
 import java.util.UUID;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -53,6 +55,25 @@ class CourseControllerTest {
         when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(UUID.randomUUID());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"3.5", "3.0", "\"3\"", "true", "null", "0", "-1", "2147483648"})
+    void 여행_일수는_양의_정수_JSON만_허용한다(String days) throws Exception {
+        authenticate();
+        mockMvc.perform(post("/api/courses")
+                        .header("Authorization", "Bearer valid-token")
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"destinationCountry":"일본","destinationCity":"오사카","startDate":"2027-01-01",
+                                 "totalDays":%s,"budget":500000}
+                                """.formatted(days)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(400));
+        verify(courseCreationService, never()).create(any(), any());
+    }
+
     /** 옛 클라이언트가 {@code budgetType}만 보내면 {@code budget} 누락 400 — SSE Accept 로도 JSON 봉투가 나간다. */
     @Test
     void SSE_Accept로_보낸_검증_실패도_명세의_JSON_봉투로_400이다() throws Exception {
@@ -71,7 +92,7 @@ class CourseControllerTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("여행 조건 입력값이 올바르지 않습니다."))
                 .andExpect(jsonPath("$.data").value(Matchers.nullValue()));
-        verify(courseCreationService, never()).createAndStream(any(), any(), any());
+        verify(courseCreationService, never()).create(any(), any());
     }
 
     /** 깨진 JSON 도 같은 경로 — 본문 없는 400 이 아니라 봉투가 나간다. */
@@ -107,7 +128,7 @@ class CourseControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.status").value(406))
                 .andExpect(jsonPath("$.message").value("지원하지 않는 응답 형식입니다."));
-        verify(courseCreationService, never()).createAndStream(any(), any(), any());
+        verify(courseCreationService, never()).create(any(), any());
     }
 
     @Test

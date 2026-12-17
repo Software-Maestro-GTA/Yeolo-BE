@@ -19,6 +19,8 @@
 | API-COURSE-2 | `API-COURSE-2.md` | `GET /api/courses/{courseId}` — 여행 코스 조회 | #1 |
 | API-COURSE-3 | `API-COURSE-3.md` | `GET /api/courses` — 여행 코스 목록 조회 | #1 |
 | API-COURSE-4 | `API-COURSE-4.md` | `DELETE /api/courses/{courseId}` — 여행 코스 삭제 | #52, #78 |
+| API-JOB-1 | [GTA](https://app.notion.com/p/4281d7341cda81039d1ac40b47b76b37) | `GET /api/users/me/taste-profile/analysis/{jobId}/events` — 취향 분석 재연결 | P0 |
+| API-JOB-2 | [GTA](https://app.notion.com/p/4301d7341cda813283def0c96c7f512b) | `GET /api/courses/generation/{jobId}/events` — 코스 생성 재연결 | P0 |
 | API-LOC-1 | `API-LOC-1.md` | `GET /api/locations/countries` — 국가 전체 목록 조회 | #46, #97 |
 | API-LOC-2 | `API-LOC-2.md` | `GET /api/locations/cities` — 국가별 도시 전체 목록 조회 | #46, #97 |
 | API-LOC-3 | `API-LOC-3.md` | `GET /api/locations/search` — 국가·도시 키워드 검색 | #97 |
@@ -41,6 +43,48 @@
 | API-USER-2 | `API-USER-2.md` | `DELETE /api/users/me` — 회원탈퇴 | #78 |
 | API-USER-3 | `API-USER-3.md` | `GET /api/users/me/language` — 내 언어 설정 조회 | #99 |
 | API-USER-4 | `API-USER-4.md` | `POST /api/users/me/language` — 내 언어 설정 변경 | #99 |
+
+## 2026-12-17 국가별 목적지 검증 (API-LOC-1/2/3, API-COURSE-1)
+
+- [국가·도시 데이터셋](location-dataset.md)을 UN 회원국 193개국과 비회원 옵서버 2개국으로 한정한다. 각 국가에 소속 도시가 하나 이상 있고, 도시명은 국가 안에서 한국어·영어로 각각 하나의 도시를 식별해야 한다.
+- 코스 생성은 등록된 국가와 그 나라의 도시를 정규화해 완전 일치로 확인한다. 미등록·불일치·중복은 새 작업을 등록하거나 AI를 호출하기 전에 400으로 거절한다. 기존 작업의 동일 키·동일 요청 재구독은 보존한다.
+- AI 응답의 목적지·시작일·일수가 요청과 다르면 저장하지 않는다. 이 검증은 코스 조건을 대상으로 하며 각 방문지의 좌표는 조회하지 않는다.
+
+## 2026-12-17 코스 상세의 일차별 지도 (API-COURSE-2)
+
+- 공항(`AIRPORT`, `공항`)은 일정과 개별 길찾기에 유지한다. 일차별 마커와 대체 경로에서만 제외하고, 방문 번호를 다시 매기지 않는다. 공항만 있는 날은 `mapImageUrl`이 `null`이며 대체 경로도 생략한다.
+- 상세 조회 시 일차별 방문 순서에 맞춰 Google Place ID를 `place_id:` 마커로 지정하고 HTTPS 지도 URL을 서명한다. 좌표 조회나 이미지 사전 요청은 하지 않으며 코스에는 이미지와 URL을 저장하지 않는다.
+- [정적 지도 설정](../README.md#코스-상세의-일차별-지도-설정-선택)이 빠졌거나 공항을 제외한 장소가 하루 15개를 넘는 등 URL을 만들 수 없으면 해당 일자의 `mapImageUrl`만 `null`로 응답한다. 다음 상세 조회에서 URL을 다시 구성한다. 앱은 일정을 유지하고 표시할 장소가 있으면 Google 지도 링크를 제공한다.
+
+## 2026-12-16 P0 작업과 일정 저장
+
+[GTA API 명세서](https://app.notion.com/p/3911d7341cda808c812deeeb162ac88d)의 최신 계약을 적용한다. 아래 날짜별 기록은 당시의 동작이다.
+
+- API-COURSE-1·PREF-3은 FE가 생성한 UUID를 `Idempotency-Key`에 받는다. 같은 사용자의 동일 키에 요청 종류와 정규화한 본문 해시가 같으면 기존 작업을 구독한다. 키가 충돌하면 409와 `data: null`, 다른 키로 같은 종류를 실행 중이면 409와 `JOB_ALREADY_RUNNING` 및 기존 작업 ID를 반환한다. 키가 없는 구버전은 기존 단일 연결만 지원한다.
+- API-JOB-1·2는 작업을 다시 실행하지 않는다. 작업의 최신 진행 상태와 후속 이벤트, 또는 종료 후 24시간 이내의 최종 이벤트를 전달한다. AI 진행 메시지는 실시간 중계하고 결과 저장 후 공개 완료 이벤트에는 결과 ID만 보낸다.
+- API-AI-2와 API-COURSE-2의 `place.placeId`는 Google Place ID다. 좌표 조회나 장소 UUID 매핑 없이 일정에 그대로 저장한다. 기존 코스가 없는 출시 전 기준으로 데이터 변환은 없다.
+- API-PREF-3은 중복을 제외하고 최대 20건을 선별한 뒤 역지오코딩만 사용한다. API-AI-1에 원본 좌표를 보내지 않고, 유효 사진이 5장 미만이면 사진 부족 오류로 종료한다.
+
+### P0 리뷰 후 적용한 처리 규칙
+
+- 코스 생성의 `totalDays`는 양의 JSON 정수로 받는다. 소수나 문자열은 해시 계산 전에 HTTP 400으로 거절한다. 예산은 소수를 허용한다.
+- 같은 작업에서 `step`과 `message`가 모두 같은 진행 정보는 처음 한 번 전송한다. 어느 한쪽이 바뀐 새 조합은 즉시 전송한다. 재구독자는 최신 진행 상태를 한 번 받는다.
+- 사진 분석 도중 동의를 철회하거나 탈퇴하면 해당 분석을 종료한다. 추가 역지오코딩과 AI 전송 전, 결과 저장 시에 자격을 다시 확인한다. 재동의해도 기존 작업은 재개하지 않는다.
+- 코스의 요청 기간·일차·방문지, 취향의 필수 항목과 조회용 요약을 검증한다. 검증에 실패하면 결과를 저장하지 않고 오류만 기록한다.
+- 대기열을 포함한 실행 기한이 지나면 워커와 외부 요청을 중단한다. 구버전 요청에도 같은 제한을 적용한다. PostgreSQL 알림은 작업 커밋 후 별도 스레드에서 발행하고 장애가 나면 DB 재조회로 복구한다.
+
+### 배포 전 확인
+
+1. dev와 prod 모두 [jobs.sql](ddl/jobs.sql)을 적용한다. Hibernate의 `update`만으로는 실행 중인 작업에 한정된 유일 인덱스가 생성되지 않는다. 기존 `places` 테이블과 데이터는 건드리지 않는다.
+2. 기본 실행 제한은 코스와 취향 각각 9분이다. `JOBS_COURSE_TIMEOUT`과 `JOBS_TASTE_TIMEOUT`으로 조정한다. 연결 종료만으로 작업이 취소되지는 않는다.
+3. PostgreSQL 알림을 위해 인스턴스별 DB 연결 한 개를 유지한다. 세션이 유지되는 연결을 사용한다. 알림 연결이 끊기면 5초마다 최신 상태를 확인한다. 이때 중간 단계 일부는 건너뛸 수 있다. 단일 인스턴스에서 알림을 끄려면 `JOBS_POSTGRES_NOTIFY=false`를 사용한다.
+
+## 2026-12-01 코스 상세 응답 필드 개정
+
+Yeolo-SPEC `123e44d`에 맞춰 API-COURSE-2의 `place.googlePlaceId`를 `place.placeId`로 바꿨다.
+응답 값은 Google Maps에 전달하는 Google Place ID이며, 식별자를 확인할 수 없으면 `null`이다.
+저장된 일정 JSON의 `placeId`는 내부 UUID다. 조회 시 `places`에서 Google Place ID를 찾아 응답을 구성한다.
+기존 일정에 유효한 `googlePlaceId`가 남아 있으면 그 값을 우선 사용한다.
 
 ## 2026-11-05 명세 개정 반영 (pin `0bd2d08` → `a816a75`)
 

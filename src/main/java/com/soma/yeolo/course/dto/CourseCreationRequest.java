@@ -5,6 +5,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * 여행 코스 생성 요청 (API-COURSE-1).
@@ -26,6 +30,7 @@ public record CourseCreationRequest(
 
         @NotNull(message = "여행 조건 입력값이 올바르지 않습니다.")
         @Positive(message = "여행 조건 입력값이 올바르지 않습니다.")
+        @JsonDeserialize(using = TravelDaysDeserializer.class)
         Integer totalDays,
 
         /**
@@ -37,4 +42,14 @@ public record CourseCreationRequest(
         @Positive(message = "여행 조건 입력값이 올바르지 않습니다.")
         BigDecimal budget
 ) {
+    /** 요청 해시를 계산하기 전에 이 필드에서만 Jackson의 소수 절삭과 문자열 변환을 막는다. */
+    static final class TravelDaysDeserializer extends ValueDeserializer<Integer> {
+        @Override
+        public Integer deserialize(JsonParser parser, DeserializationContext context) {
+            if (!parser.isExpectedNumberIntToken()) {
+                return context.reportInputMismatch(Integer.class, "totalDays는 정수여야 합니다.");
+            }
+            return parser.getIntValue();
+        }
+    }
 }
