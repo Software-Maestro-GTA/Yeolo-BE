@@ -1,0 +1,264 @@
+# 이전 AWS prod 설정 참고용. GitHub Actions 실행 대상에서 제외되어 있다.
+name: AWS prod (archived)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+  EKS_CLUSTER: ${{ vars.EKS_CLUSTER }}
+  K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE }}
+  DEPLOYMENT_NAME: ${{ vars.DEPLOYMENT_NAME }}
+  # 이미지 태그 = immutable git commit SHA. mutable 태그로 배포 금지.
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
+  build-and-push:
+    needs: validate
+    if: github.ref == 'refs/heads/main'
+    # EKS 노드가 Graviton(arm64, t4g)이므로 arm64 네이티브 러너에서 빌드한다.
+    # amd64 러너로 빌드하면 노드에서 'exec format error' 로 CrashLoopBackOff.
+    # (호스트가 arm64라 build-push-action 의 platforms 지정 없이 arm64 이미지가 나온다.)
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Resolve image reference
+        id: meta
+        run: echo "image=${ECR_REPOSITORY}:${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+  # ── prod 배포 (main 브랜치 전용) ──────────────────────────────────────────
+  deploy:
+    needs: build-and-push
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # environment 는 승인 게이트용이 아니라(게이트 없음) OIDC sub 와 시크릿 스코프용이다.
+    # 이 job 의 토큰 sub 는 environment:prod 로 발급되고 prod role 이 그것만 받는다.
+    environment: prod
+    # 같은 앱의 배포를 직렬화한다. 진행 중 배포는 취소하지 않고 대기.
+    concurrency:
+      group: deploy-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      IMAGE: ${{ needs.build-and-push.outputs.image }}
+      # container name 미지정 시 deployment name 을 사용.
+      CONTAINER_NAME: ${{ vars.CONTAINER_NAME || vars.DEPLOYMENT_NAME }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER"
+
+      # 앱 env/비밀은 Yeolo-BE 가 소유한다(DB 계정만 예외 — 아래 ★). GitHub
+      # Secrets/Variables 값을 was-secrets Secret 으로 만들어 클러스터에 주입하고,
+      # Deployment 가 envFrom(secretRef: was-secrets)으로 로드한다. 비밀은
+      # Environment(prod) secrets 에, 비밀 아닌 값 중 환경별로 달라야 하는 것은
+      # Environment variables 에 둔다.
+      # 값이 빈 키는 env-file 에서 제외한다.
+      - name: Sync app secrets (was-secrets)
+        env:
+          # ── 비밀: GitHub → Settings → Environments(prod) → secrets ──
+          #
+          # ★ DB_USERNAME/DB_PASSWORD 는 넣지 않는다. DB 계정은 인프라가
+          #   Secrets Manager → External Secrets → db-credentials Secret 으로 주입하며
+          #   로테이션도 그쪽에서 반영된다. 같은 키를 was-secrets 에 또 넣으면 envFrom
+          #   순서상 GitHub 의 낡은 값이 최신 값을 덮어, 비밀번호 로테이션 후 새 파드가
+          #   인증 실패로 기동하지 않는다(2026-08-06 prod CrashLoopBackOff 인시던트).
+          #   DB_URL(host/port/db)만 우리가 넣는다.
+          DB_URL: ${{ secrets.DB_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          GOOGLE_STATIC_MAPS_API_KEY: ${{ secrets.GOOGLE_STATIC_MAPS_API_KEY }}
+          GOOGLE_STATIC_MAPS_SIGNING_SECRET: ${{ secrets.GOOGLE_STATIC_MAPS_SIGNING_SECRET }}
+          INTERNAL_API_KEY: ${{ secrets.INTERNAL_API_KEY }}
+          # 마이리얼트립 파트너 키(API-MRT-1~6, #131). 비면 was.env 에서 빠져 앱 기본값(빈 키)이 되고,
+          # 배포는 초록불이지만 /api/myrealtrip/* 가 전부 500(파트너 키 설정 누락)이다. 파트너는 등록된
+          # 공인 IP 만 받으므로 키가 맞아도 송신 IP 미등록이면 502 다.
+          MY_REAL_TRIP_API_KEY: ${{ secrets.MY_REAL_TRIP_API_KEY }}
+          APPLE_CLIENT_ID: ${{ secrets.APPLE_CLIENT_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          # .p8 개인키는 개행 없는 한 줄(BEGIN/END 헤더 제외 base64 본문)로 저장한다.
+          # --from-env-file 은 여러 줄 값을 파싱하지 못한다.
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+          # ── 비밀 아님: variables (environment > repository > organization) ──
+          # 여기서 기본값(|| '...')을 주지 않는다. 워크플로가 값을 지어내면 GitHub 설정이
+          # 틀려도 그럴듯하게 배포되고, 설정 오류가 앱 동작 이상으로만 뒤늦게 드러난다.
+          # 값이 비면 그 키는 was.env 에서 빠지고 앱이 application.properties 의 기본값을
+          # 쓴다 — 기본값의 단일 출처는 앱이다. 단, 앱 기본값이 로컬 개발 기준이라
+          # 클러스터에서 그대로 쓰면 안 되는 키는 아래 required-vars 가드로 막는다.
+          JPA_DDL_AUTO: ${{ vars.JPA_DDL_AUTO }}
+          AI_BASE_URL: ${{ vars.AI_BASE_URL }}
+          AI_COURSE_PROVIDER: ${{ vars.AI_COURSE_PROVIDER }}
+          GEOCODE_PROVIDER: ${{ vars.GEOCODE_PROVIDER }}
+          GEOCODE_OSM_USER_AGENT: ${{ vars.GEOCODE_OSM_USER_AGENT }}
+          # 취향 분석 역지오코딩 캐시. 비우면 앱 기본값인 격자 소수 3자리(약 100m), 최대 4096칸을 쓴다.
+          GEOCODE_GOOGLE_CACHE_GRID_DECIMALS: ${{ vars.GEOCODE_GOOGLE_CACHE_GRID_DECIMALS }}
+          GEOCODE_GOOGLE_CACHE_MAX_SIZE: ${{ vars.GEOCODE_GOOGLE_CACHE_MAX_SIZE }}
+          PROFILE_IMAGE_PROVIDER: ${{ vars.PROFILE_IMAGE_PROVIDER }}
+          PROFILE_IMAGE_S3_BUCKET: ${{ vars.PROFILE_IMAGE_S3_BUCKET }}
+          PROFILE_IMAGE_S3_REGION: ${{ vars.PROFILE_IMAGE_S3_REGION }}
+          PROFILE_IMAGE_BASE_URL: ${{ vars.PROFILE_IMAGE_BASE_URL }}
+          # 공유 링크의 기준 주소(API-SHARE-1). FE 초대 페이지 경로와 **정확히 일치**해야 한다 —
+          # 현재 FE 라우트가 /invite/[shareToken] 이므로 값은 .../invite 로 끝난다. 어긋나면
+          # 발급된 링크가 전부 FE 404 로 떨어지는데, BE 응답은 200 이라 눌러 보기 전엔 모른다.
+          # 비우면 앱 기본값(https://yeolo.vercel.app/invite)을 쓰므로 required 가드 대상은 아니다.
+          # 커스텀 도메인으로 옮길 때 이 변수만 바꾸면 된다.
+          SHARE_LINK_BASE_URL: ${{ vars.SHARE_LINK_BASE_URL }}
+          # 링크 수명(ISO-8601 Duration). 비우면 앱 기본값 P7D. 0 이하면 무기한(expiresAt: null).
+          SHARE_LINK_TTL: ${{ vars.SHARE_LINK_TTL }}
+          JWT_ACCESS_TTL: ${{ vars.JWT_ACCESS_TTL }}
+          JWT_REFRESH_TTL: ${{ vars.JWT_REFRESH_TTL }}
+        run: |
+          umask 077
+          : > was.env
+          for k in DB_URL JWT_SECRET JWT_ACCESS_TTL JWT_REFRESH_TTL \
+                   GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI \
+                   GOOGLE_MAPS_API_KEY \
+                   GOOGLE_STATIC_MAPS_API_KEY GOOGLE_STATIC_MAPS_SIGNING_SECRET \
+                   APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY \
+                   AI_BASE_URL INTERNAL_API_KEY AI_COURSE_PROVIDER \
+                   MY_REAL_TRIP_API_KEY \
+                   JPA_DDL_AUTO GEOCODE_PROVIDER GEOCODE_OSM_USER_AGENT \
+                   GEOCODE_GOOGLE_CACHE_GRID_DECIMALS GEOCODE_GOOGLE_CACHE_MAX_SIZE \
+                   PROFILE_IMAGE_PROVIDER PROFILE_IMAGE_S3_BUCKET PROFILE_IMAGE_S3_REGION \
+                   PROFILE_IMAGE_BASE_URL SHARE_LINK_BASE_URL SHARE_LINK_TTL; do
+            v="${!k}"
+            [ -n "$v" ] && printf '%s=%s\n' "$k" "$v" >> was.env
+          done
+          # 필수 키가 비어 있으면(예: prod Environment secrets 미설정) 여기서 즉시 중단한다.
+          # 이 가드가 없으면 was-secrets 가 필수 설정 없이 만들어져 새 파드가 기동에
+          # 실패하고, 그 사실이 'Verify rollout' 5분 타임아웃→롤백으로만 드러난다(#27 인시던트).
+          # DB_USERNAME/DB_PASSWORD 는 db-credentials 가 채우므로 검사 대상이 아니다.
+          # GOOGLE_MAPS_API_KEY 는 GEOCODE_PROVIDER=google 일 때만 필수다. 값이 비면 역지오코딩이
+          # Google 에 키 없이 요청해 REQUEST_DENIED 를 받고, 취향 분석이 전처리 단계에서
+          # 실패한다. 그런데 시크릿은 **이름만 있고 값이 비어도** GitHub 화면에서는 정상으로 보이고,
+          # 이 워크플로는 빈 값을 was.env 에서 제외하므로 배포는 초록불로 끝난다 — 즉 배포도 파드도
+          # 정상인데 기능만 죽는다(2026-08-27 prod 인시던트). 그래서 여기서 끊는다.
+          missing=""
+          # MY_REAL_TRIP_API_KEY(#131) 도 같은 실패 양상이다 — 비면 was.env 에서 빠지고 배포는 초록불인데
+          # /api/myrealtrip/* 만 전부 500 이다. 그래서 필수로 둔다(시크릿을 먼저 등록하고 머지한다).
+          required_secrets="DB_URL JWT_SECRET INTERNAL_API_KEY MY_REAL_TRIP_API_KEY"
+          # GOOGLE_MAPS_API_KEY 를 쓰는 곳은 취향 분석의 역지오코딩(geocode.google.*)뿐이다 — 코스
+          # 생성의 장소 조회(PLACE_PROVIDER / place.google.*)는 2026-11 에 제거됐다(BE 는 코스
+          # 생성에서 지도 API 를 부르지 않는다). 그래서 PLACE_PROVIDER 변수는 더 이상 읽지 않는다.
+          # if 문으로 감싼다. `grep && x=y` 로 쓰면 provider 가 google 이 아닐 때 AND 리스트가
+          # 비0으로 끝나고, GitHub Actions 의 기본 셸이 `bash -e` 라 그 자리에서 스텝이 죽는다.
+          if grep -q '^GEOCODE_PROVIDER=google$' was.env; then
+            required_secrets="$required_secrets GOOGLE_MAPS_API_KEY"
+          fi
+          for req in $required_secrets; do
+            grep -q "^${req}=" was.env || missing="$missing $req"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::필수 시크릿 누락 →$missing. GitHub → Settings → Environments(prod) → Secrets 에 설정 후 재실행하세요. (이름만 있고 값이 비어 있어도 누락으로 잡힙니다)"
+            rm -f was.env
+            exit 1
+          fi
+          # 아래 variables 는 앱 기본값이 로컬 개발용이라 미설정 시 조용히 잘못 뜬다.
+          #   JPA_DDL_AUTO   앱 기본 update  → 운영 스키마 자동 변경(규약: prod=validate)
+          #   AI_BASE_URL    앱 기본 localhost:8000 → AI 호출 전부 실패
+          #   GEOCODE_PROVIDER 앱 기본 stub → 지오코딩이 가짜 좌표/주소 반환
+          #   PROFILE_IMAGE_* 앱 기본 provider=stub → 프로필 이미지가 열리지 않는 합성 URL 로
+          #                    '저장'되고, 사용자가 다시 올리기 전까지 복구되지 않는다.
+          #                    s3 로 쓰려면 버킷·공개 base URL 이 함께 있어야 한다.
+          # 워크플로가 기본값을 지어내는 대신, 없으면 배포를 끊는다.
+          missing_vars=""
+          for req in JPA_DDL_AUTO AI_BASE_URL GEOCODE_PROVIDER \
+                     PROFILE_IMAGE_PROVIDER PROFILE_IMAGE_S3_BUCKET PROFILE_IMAGE_BASE_URL; do
+            grep -q "^${req}=" was.env || missing_vars="$missing_vars $req"
+          done
+          if [ -n "$missing_vars" ]; then
+            echo "::error::필수 변수 누락 →$missing_vars. GitHub → Settings → Environments(prod) → Variables (또는 repo Variables) 에 설정 후 재실행하세요."
+            rm -f was.env
+            exit 1
+          fi
+          kubectl -n "$K8S_NAMESPACE" create secret generic was-secrets \
+            --from-env-file=was.env --dry-run=client -o yaml | kubectl apply -f -
+          rm -f was.env
+
+      # CD 는 이미지 태그만 교체한다. apply -k / 전체 매니페스트 재apply 금지(:bootstrap 회귀).
+      - name: Set image
+        id: set_image
+        run: |
+          before="$(kubectl -n "$K8S_NAMESPACE" get deployment "$DEPLOYMENT_NAME" \
+            -o jsonpath="{.spec.template.spec.containers[?(@.name=='${CONTAINER_NAME}')].image}")"
+          kubectl -n "$K8S_NAMESPACE" set image \
+            "deployment/${DEPLOYMENT_NAME}" \
+            "${CONTAINER_NAME}=${IMAGE}"
+          # 같은 커밋을 다시 배포하면(workflow_dispatch 재실행, 시크릿만 고친 경우) set image 가
+          # no-op 이라 롤아웃이 일어나지 않는다. 그러면 방금 만든 was-secrets 가 돌고 있는 파드에
+          # 반영되지 않은 채 'Verify rollout' 이 즉시 성공한다 — 워크플로도 파드도 초록불인데
+          # 설정만 옛 값인 상태다(2026-08-27 GOOGLE_MAPS_API_KEY 인시던트: 값을 채우고 재배포했는데
+          # 증상이 그대로였다). Reloader 는 db-credentials 만 보므로 여기서 처리한다.
+          # 이미지가 바뀐 경우에는 그 롤아웃이 이미 새 시크릿을 물고 뜨므로 재시작하지 않는다
+          # (하면 롤아웃이 두 번 돈다).
+          # ⚠️ 이 경로에서 파드가 죽으면 아래 'Rollback on failure' 는 구제하지 못한다. was-secrets
+          #    는 이미 클러스터에서 덮어써졌고 rollout undo 는 파드 템플릿만 되돌리므로, 되살아난
+          #    파드도 같은(잘못된) 시크릿을 물고 똑같이 죽는다. 설정이 원인일 때는 undo 가 아니라
+          #    값을 고쳐 다시 배포해야 한다.
+          if [ "$before" = "$IMAGE" ]; then
+            echo "이미지 동일($IMAGE) — was-secrets 반영을 위해 rollout restart 한다."
+            kubectl -n "$K8S_NAMESPACE" rollout restart "deployment/${DEPLOYMENT_NAME}"
+          fi
+
+      # 무중단(rolling) rollout 검증.
+      - name: Verify rollout
+        run: kubectl -n "$K8S_NAMESPACE" rollout status "deployment/${DEPLOYMENT_NAME}" --timeout=5m
+
+      # 이번 배포가 실제로 이미지를 바꾼 뒤 실패했을 때만 직전 리비전으로 되돌린다.
+      # 그냥 failure() 로 두면 시크릿 sync·kubeconfig 실패처럼 클러스터를 건드리지도
+      # 않은 단계에서도 rollout undo 가 돌아, 멀쩡히 서비스 중이던 리비전을 한 칸
+      # 뒤로 밀어버린다(설정 오타가 정상 배포를 되돌리는 사고).
+      - name: Rollback on failure
+        if: failure() && steps.set_image.outcome == 'success'
+        run: |
+          echo "rollout failed — rolling back deployment/${DEPLOYMENT_NAME}"
+          kubectl -n "$K8S_NAMESPACE" rollout undo "deployment/${DEPLOYMENT_NAME}"
+          kubectl -n "$K8S_NAMESPACE" rollout status "deployment/${DEPLOYMENT_NAME}" --timeout=5m

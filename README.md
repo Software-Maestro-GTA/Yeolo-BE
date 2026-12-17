@@ -37,13 +37,8 @@ AI_COURSE_PROVIDER=stub EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub 
 git submodule update --init -- .agents/Yeolo-SPEC
 ```
 
-## 배포 (EKS)
+## CI와 배포
 
-Kubernetes 매니페스트는 Yeolo-Infra에서 관리합니다. [배포 워크플로](.github/workflows/deploy.yml)는 [PR 검증 워크플로](.github/workflows/validate.yml)를 재사용합니다. 검증을 통과하면 이미지를 ECR에 푸시하고, 대상 환경의 `was-secrets`를 동기화한 뒤 배포합니다.
+[Validate](.github/workflows/validate.yml)는 PR을 열거나 업데이트할 때, `dev` 또는 `main`에 푸시할 때 실행됩니다. GitHub Actions에서 수동으로 검증할 수도 있습니다.
 
-| 브랜치 | GitHub Environment | Kubernetes 네임스페이스 | `JPA_DDL_AUTO` |
-| --- | --- | --- | --- |
-| `dev` | `dev` | `app-dev` | `update` |
-| `main` | `prod` | `app` | `validate` |
-
-환경별 값은 GitHub의 **Settings → Environments → dev 또는 prod**에서 관리합니다. `JWT_SECRET`, `DB_URL` 등은 Secrets에, `JPA_DDL_AUTO`, `AI_BASE_URL` 등은 Variables에 설정합니다. 키 목록과 필수값은 배포 워크플로의 `Sync app secrets (was-secrets)` 단계에 있습니다. `DB_USERNAME`과 `DB_PASSWORD`는 Yeolo-Infra가 ESO로 동기화하는 `db-credentials`에서 가져옵니다. 환경 값만 바꾼 경우에는 해당 브랜치에서 배포 워크플로를 수동 실행해 반영합니다.
+개발과 테스트는 로컬에서 진행하며 별도 dev 서버는 운영하지 않습니다. Oracle Cloud에 prod 서버를 구축할 때까지 서버 배포는 중단합니다. [기존 AWS prod 설정](.github/disabled/aws-prod.yml.disabled)은 참고용으로만 보관하며 GitHub Actions에서 실행되지 않습니다.
