@@ -8,7 +8,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * SSE emitter 생성과 수명주기 콜백 등록을 한곳에 모은 팩토리.
  *
  * <p>emitter 참조가 방치되지 않도록 종료/타임아웃/에러 콜백을 항상 등록한다.
- * 블로킹 AI 호출은 도중 취소가 불가하므로, 콜백은 정리·로깅까지만 책임진다.
+ * 연결이 끊겨도 등록된 작업은 계속되므로, 콜백은 구독 정리와 로깅까지만 책임진다.
  *
  * <p><b>{@code onError}에서는 절대 {@code complete()}를 부르지 않는다.</b> 이 콜백은 응답이 이미
  * 에러 상태로 넘어간 뒤에 실행되며, 그 시점의 {@code complete()}는 응답 버퍼를 flush하려다

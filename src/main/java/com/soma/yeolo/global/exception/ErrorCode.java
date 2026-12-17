@@ -11,6 +11,10 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum ErrorCode {
 
+    INVALID_JOB_ID(HttpStatus.BAD_REQUEST, "작업 ID 형식이 올바르지 않습니다."),
+    JOB_KEY_CONFLICT(HttpStatus.CONFLICT, "같은 작업 ID에 다른 작업 종류 또는 요청 본문을 사용할 수 없습니다."),
+    JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "재연결할 작업을 찾을 수 없습니다."),
+
     // Auth / Google OAuth (API-AUTH-1)
     INVALID_GOOGLE_CODE(HttpStatus.BAD_REQUEST, "인가 코드가 유효하지 않습니다."),
     GOOGLE_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "Google 인증에 실패했습니다."),
