@@ -15,6 +15,7 @@ public enum ErrorCode {
     JOB_KEY_CONFLICT(HttpStatus.CONFLICT, "같은 작업 ID에 다른 작업 종류 또는 요청 본문을 사용할 수 없습니다."),
     JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "재연결할 작업을 찾을 수 없습니다."),
 
+    APP_UPDATE_REQUIRED(HttpStatus.UPGRADE_REQUIRED, "최신 버전으로 업데이트해주세요."),
     INVALID_CLIENT_PLATFORM(HttpStatus.BAD_REQUEST, "X-Client-Platform은 ios, android, web 중 하나여야 합니다."),
     INVALID_REDIRECT_URI(HttpStatus.BAD_REQUEST, "리다이렉트 URI가 유효하지 않습니다."),
 

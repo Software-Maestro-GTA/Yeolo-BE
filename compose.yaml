@@ -49,6 +49,8 @@ services:
       DB_USERNAME: yeolo
       DB_PASSWORD: ${YEOLO_LOCAL_DB_PASSWORD:?Run bash scripts/dev.sh first}
       JPA_DDL_AUTO: update
+      APP_MIN_VERSION_IOS: ${APP_MIN_VERSION_IOS:-1.3.0}
+      APP_MIN_VERSION_ANDROID: ${APP_MIN_VERSION_ANDROID:-1.3.0}
       JWT_SECRET: ${YEOLO_LOCAL_JWT_SECRET:?Run bash scripts/dev.sh first}
       AI_BASE_URL: http://ai:8000
       INTERNAL_API_KEY: ${YEOLO_LOCAL_INTERNAL_KEY:?Run bash scripts/dev.sh first}

@@ -89,7 +89,9 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
 
 ### 세션별 검증
 
-전용 테스트 계정으로 FE → BE 요청에 `X-Client-Platform: {{platform}}`을 추가합니다.
+FE → BE 요청에 `X-Client-Platform: {{platform}}`을 추가합니다.
+앱 요청에만 `X-App-Version: {{appVersion}}`을 보냅니다. 기본 설정에서 앱으로 `GET /api/locations/countries`를 호출해 `1.2.1`은 426, `1.3.0`은 200인지 확인합니다.
+426 응답에서는 저장된 토큰을 유지합니다. 아래 검증에는 전용 테스트 계정을 사용하세요.
 
 1. 두 번 로그인해 세션 A와 B의 토큰 쌍을 따로 보관합니다. 같은 플랫폼에서도 두 세션이 모두 유효해야 합니다.
 2. A의 Refresh Token을 재발급하면 A의 이전 Refresh Token은 401과 `data.code=INVALID_REFRESH_TOKEN`을 반환하고, B의 기존 Access Token은 계속 사용할 수 있습니다.
@@ -125,7 +127,7 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
 - `09. MyRealTrip`(API-MRT-1~7, #131~#134)은 BE 가 마이리얼트립 파트너 API 를 대신 부릅니다. 로그인만 있으면
   되지만 **dev 서버에 `MY_REAL_TRIP_API_KEY` 가 있고 송신 IP 가 파트너에 등록돼 있어야** 200 이 납니다 —
   키가 없으면 500, IP 미등록이면 502 입니다(로그인 만료 401 이 아닙니다). 숙소 조회는 `mrtCheckIn`
-  이 **서울 기준 오늘 이후**여야 하므로 날짜가 지나면 변수 값을 올려 줍니다.
+  이 **서울 기준 오늘 이후**여야 하므로 날짜가 지나면 변수 값을 올려 줍니다. 앱 요청에는 최소 지원 버전 이상의 `X-App-Version`을 사용하세요.
   쿠폰 목록(API-MRT-7)은 파트너 호출 없이 `myrealtrip_coupons` 테이블을 읽습니다 — 행은 운영이
   `docs/ddl/myrealtrip_coupons.sql`로 넣고 `active`를 켜야 보이며, 켜기 전에는 200 + 빈 배열이 정상입니다.
 
@@ -257,7 +259,7 @@ dev를 가리킵니다. prod 컬렉션은 같은 자리에 `https://api.yeolo.ap
 | `refreshToken` | 로그인 성공 시 자동 저장 (2주). **로그인으로만 생깁니다** — 직접 서명해 넣을 수 없습니다 |
 | `internalApiKey` | BE↔AI 공유 키 — 8절 |
 | `shareToken` | 비어 있음. `08. Share`의 링크 생성 요청이 자동으로 채웁니다 |
-| `appVersion` | `1.0.0`. 앱 요청의 `X-App-Version` 헤더 값. 실제 앱 버전으로 바꿔 써도 됩니다 |
+| `appVersion` | `1.3.0`. 앱 요청의 `X-App-Version` 헤더 값. 실제 앱 버전으로 바꿔 써도 됩니다 |
 | `mrtRegionId` | 비어 있음. `09. MyRealTrip`의 숙박 지역 검색이 첫 결과로 자동으로 채웁니다 |
 | `mrtCheckIn` · `mrtCheckOut` | 숙소 조회 날짜. 체크인은 서울 기준 오늘 이후, 체크아웃은 체크인 이후. 항공 링크의 출국·귀국일로도 쓴다 |
 | `mrtProductUrl` | 비어 있음. 투어·티켓 검색이 첫 상품의 `productUrl`을 채우고, 상품 제휴 링크 생성이 그것을 `targetUrl`로 보낸다 |

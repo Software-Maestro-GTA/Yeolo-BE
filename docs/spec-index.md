@@ -45,10 +45,11 @@
 | API-USER-3 | `API-USER-3.md` | `GET /api/users/me/language` — 내 언어 설정 조회 | #99 |
 | API-USER-4 | `API-USER-4.md` | `POST /api/users/me/language` — 내 언어 설정 변경 | #99 |
 
-## 2026-12-17 인증 오류
+## 2026-12-17 앱 버전과 인증 오류
 
+[GTA API 명세](https://app.notion.com/p/3911d7341cda808c812deeeb162ac88d)의 FE → BE API 중 공유 미리보기(API-SHARE-2)를 제외한 31개 API에서 지원이 끝난 앱에 HTTP 426을 반환한다.
 [API-AUTH-3 확장](https://app.notion.com/p/9f9c5d76f41e4b8f873708cc73fe9738)에 따라 보호 API와 갱신의 HTTP 401에 확인된 세션 오류 코드를 담는다.
-[오류 코드](../README.md#세션-종료-사유)를 참고한다.
+[최소 버전과 헤더 호환 규칙](../README.md#앱-최소-지원-버전) 및 [오류 코드](../README.md#세션-종료-사유)를 참고한다.
 
 ## 2026-12-17 앱·웹 독립 세션 (API-AUTH-1~5, API-USER-2)
 
@@ -129,7 +130,7 @@ MRT 보호 요청도 공통 인증 정책을 따른다. 세션 사유는 `data.c
 **선행 조건:** 파트너 API 는 등록된 공인 IP 에서만 호출을 받는다. BE 송신 IP(NAT) 등록은 인프라 담당이며
 미등록이면 파트너 401/403 → BE 502 로 드러난다.
 
-**2. 앱 버전 헤더 도입(#130).** X-App-Version을 접근 로그에 기록한다.
+**2. 앱 버전 헤더 도입(#130).** 당시 접근 로그에 기록했던 `X-App-Version`은 2026-12-17부터 앱 최소 버전 검사에도 사용한다.
 
 ## 2026-10-25 명세 개정 반영 (pin `5a3d421` → `0bd2d08`)
 

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -58,6 +59,43 @@ class SessionIntegrationTest {
     @MockitoBean ProfileImageStorage images;
 
     private record Tokens(ClientPlatform platform, UUID userId, UUID sid, String access, String refresh, String jti) {}
+
+    @Test
+    void 최소_버전_미만이면_공개_API와_인증과_SSE_모두_처리_전에_426을_반환한다() throws Exception {
+        for (var request : List.of(get("/api/locations/countries"), post("/api/auth/google"),
+                post("/api/auth/refresh"), get("/api/courses"), post("/api/courses"),
+                post("/api/users/me/taste-profile/analysis"),
+                get("/api/courses/generation/{id}/events", UUID.randomUUID()),
+                get("/api/users/me/taste-profile/analysis/{id}/events", UUID.randomUUID()),
+                post("/api/share-links/token/accept"))) {
+            mvc.perform(request.header("X-Client-Platform", "ios").header("X-App-Version", "1.2.1")
+                            .accept(MediaType.TEXT_EVENT_STREAM))
+                    .andExpect(status().is(426))
+                    .andExpect(request().asyncNotStarted())
+                    .andExpect(jsonPath("$.status").value(426))
+                    .andExpect(jsonPath("$.message").value("최신 버전으로 업데이트해주세요."))
+                    .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
+        }
+    }
+
+    @Test
+    void 업데이트_요구는_기존_세션과_갱신_토큰을_변경하지_않는다() throws Exception {
+        var phone = login("upgrade", IOS);
+        mvc.perform(post("/api/auth/refresh").header("X-Client-Platform", "ios")
+                        .header("X-App-Version", "1.2.1").header("Authorization", "Bearer " + phone.refresh))
+                .andExpect(status().is(426));
+        assertActive(phone);
+    }
+
+    @Test
+    void 앱은_버전이_필요하고_웹과_공유_미리보기는_제외한다() throws Exception {
+        String countries = "/api/locations/countries";
+        mvc.perform(get(countries).header("X-Client-Platform", "android")).andExpect(status().is(426));
+        mvc.perform(get(countries).header("X-App-Version", "1.2.1")).andExpect(status().is(426));
+        mvc.perform(get(countries).header("X-Client-Platform", "web")).andExpect(status().isOk());
+        mvc.perform(get("/api/share-links/missing").header("X-Client-Platform", "ios")
+                .header("X-App-Version", "1.2.1")).andExpect(status().isNotFound());
+    }
 
     @Test
     void 현재_세션의_만료된_액세스만_만료_코드를_주고_토큰_용도와_서명을_검증한다() throws Exception {
