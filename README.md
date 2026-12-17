@@ -1,7 +1,41 @@
 # Yeolo-BE
 제로터치 초개인화 여행 플랫폼 여로
 
-## 로컬 개발
+## Docker로 BE, AI, PostgreSQL 함께 실행
+
+`Yeolo-BE`와 `Yeolo-AI`를 같은 상위 폴더에 두고 Docker Desktop을 시작합니다.
+Docker Compose v2.24 이상과 OpenSSL이 필요합니다. `Yeolo-BE`에서 아래 한 줄을 실행합니다.
+
+```bash
+bash scripts/dev.sh
+```
+
+처음 실행하면 Git에서 제외한 `Yeolo-BE/.env`에 개발용 DB 비밀번호, JWT 서명 키, BE와 AI의
+공통 내부 키를 만듭니다. 기존 DB에 다시 접속할 때 필요하므로 이 파일을 보관하세요.
+DB와 AI가 준비되면 BE가 시작되고 세 서비스의 상태 검사가 끝날 때까지 기다립니다.
+소스가 바뀌면 같은 명령으로 다시 빌드합니다.
+
+| 서비스 | 이 컴퓨터에서 접속 | 상태 확인 |
+| --- | --- | --- |
+| BE | `http://127.0.0.1:8080` | [헬스체크](http://127.0.0.1:8080/actuator/health) · [국가 목록](http://127.0.0.1:8080/api/locations/countries) |
+| AI | [Swagger UI](http://127.0.0.1:8000/docs) | [헬스체크](http://127.0.0.1:8000/healthz) |
+| PostgreSQL 17 | `127.0.0.1:5432` (DB와 사용자 모두 `yeolo`) | `docker compose exec db psql -U yeolo -d yeolo` |
+
+모든 포트는 이 컴퓨터에만 열립니다. 충돌하는 포트는 BE의 `.env`에서 `YEOLO_BE_PORT`,
+`YEOLO_AI_PORT`, `YEOLO_DB_PORT`로 변경할 수 있습니다. 컨테이너끼리는 `ai:8000`과
+`db:5432`를 그대로 사용합니다.
+
+- AI 컨테이너는 `../Yeolo-AI/.env`가 있으면 읽습니다. 실제 코스 생성에는 `GEMINI_API_KEY`,
+  `ABTO_CALLING_KEY`, `GOOGLE_MAPS_API_KEY`가 필요하며 외부 API 비용이 발생할 수 있습니다.
+  내부 인증 키는 Compose에서 양쪽에 같은 값으로 지정하고 LangSmith 추적은 끕니다.
+- 역지오코딩, 환율과 프로필 이미지는 기본적으로 스텁입니다. Google 로그인 설정
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`)과 파트너 키
+  (`MY_REAL_TRIP_API_KEY`)는 필요한 경우 BE의 `.env`에 추가합니다. 파트너 API에는 송신 IP 등록도 필요합니다.
+- `docker compose ps`로 상태를 확인하고 `docker compose logs -f be ai`로 로그를 봅니다.
+- `docker compose stop`으로 중지하고 `docker compose up -d --wait`로 다시 시작합니다.
+  PostgreSQL과 AI 코스 이력은 각각 Docker 볼륨에 남습니다. `down -v`는 이 데이터를 삭제합니다.
+
+## Docker 없이 BE만 로컬 실행
 
 JDK 25 LTS의 최신 보안 패치 버전(최소 25.0.5.1)을 설치하고 `JAVA_HOME` 또는 `PATH`에 설정합니다. Gradle은 저장소의 Wrapper를 사용하며 첫 실행에서 필요한 배포본과 의존성을 내려받습니다. 작업 지침과 검증 범위는 [개발 하네스](.agents/AGENTS.md)를 참고합니다.
 
@@ -58,6 +92,21 @@ PROFILE_IMAGE_KEY_PREFIX=profile-images
 - 로그인 전 초대 미리보기를 위해 현재 사진은 URL을 아는 사람이 조회할 수 있습니다.
   교체된 사진은 즉시 조회가 차단되며 회원 탈퇴 시 해당 사용자의 이전 사진까지 삭제합니다.
   삭제 실패 시 탈퇴도 실패합니다. 도시 사진의 `LOCATION_IMAGE_BASE_URL`은 별개입니다.
+
+### 로컬에서 실제 OCI 연동 확인
+
+테스트 전용 버킷과 API 키를 사용합니다. 직접 실행 시 `PROFILE_IMAGE_OCI_AUTH=config-file`로 바꾸고
+기본 `~/.oci/config` 또는 `PROFILE_IMAGE_OCI_CONFIG_FILE` 경로를 사용합니다.
+`PROFILE_IMAGE_OCI_CONFIG_PROFILE`은 기본 `DEFAULT`입니다.
+
+Docker에서는 위 버킷 정보와 외부 주소를 `.env`에 설정하고 저장소 밖에 전용 디렉터리를 만듭니다.
+이 디렉터리에는 테스트용 `config`와 `key.pem`만 두고 `config`의 `key_file`을
+`/run/yeolo-oci/key.pem`으로 지정합니다. 아래 설정은 해당 디렉터리를 읽기 전용으로 연결하고
+`config-file` 인증을 선택합니다. 개인 키 내용은 환경 변수나 이미지에 넣지 않습니다.
+
+```bash
+YEOLO_OCI_CONFIG_DIR="$HOME/.yeolo-oci" docker compose -f compose.yaml -f compose.oci.yaml up -d --build --wait be
+```
 
 ## 코스 상세의 일차별 지도 설정 (선택)
 
