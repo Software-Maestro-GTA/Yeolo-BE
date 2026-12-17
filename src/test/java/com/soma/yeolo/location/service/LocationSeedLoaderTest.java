@@ -94,10 +94,27 @@ class LocationSeedLoaderTest {
     void 커밋된_데이터셋이_그대로_적재된다() {
         loader.run(null);
 
-        // ISO 국가는 250개 안팎, 도시는 인구 5만 이상·한국어명 있음 조건으로 6천 개 대다. 정확한 수는
-        // 데이터셋 갱신마다 변하므로 "제대로 들어왔는지" 수준으로만 확인한다.
-        assertThat(countryRepository.count()).isGreaterThan(200);
-        assertThat(cityRepository.count()).isGreaterThan(5_000);
+        assertThat(countryRepository.count()).isEqualTo(195);
+        assertThat(cityRepository.count()).isEqualTo(citiesFile().rows().size()).isGreaterThan(5_000);
+    }
+
+    @Test
+    void 코스_생성은_해당_국가의_등록_도시만_정확히_찾는다() {
+        loader.run(null);
+        var service = new LocationQueryService(countryRepository, cityRepository);
+        assertThat(service.findDestination("오스트리아", "빈"))
+                .contains(new DestinationReader.Destination("오스트리아", "빈"));
+        assertThat(service.findDestination("베트남", "빈"))
+                .contains(new DestinationReader.Destination("베트남", "빈"));
+        assertThat(service.findDestination("Brazil", "Sao Paulo"))
+                .contains(new DestinationReader.Destination("Brazil", "São Paulo"));
+        assertThat(service.findDestination("스위스", "인터라켄")).isPresent();
+        assertThat(service.findDestination("팔레스타인", "나블루스")).isPresent();
+        assertThat(service.findDestination("Vatican City", "Vatican City")).isPresent();
+        assertThat(service.findDestination("일본", "서울")).isEmpty();
+        assertThat(service.findDestination("일본", "도쿄역")).isEmpty();
+        assertThat(service.findDestination("대만", "타이베이")).isEmpty();
+        assertThat(service.findDestination("중국", "타이베이")).isEmpty();
     }
 
     @Test
@@ -108,8 +125,9 @@ class LocationSeedLoaderTest {
         assertThat(japan.getCapitalCityId()).isEqualTo("1850147");
         assertThat(japan.getCurrencyCode()).isEqualTo("JPY");
         assertThat(japan.getCurrencySymbol()).isEqualTo("¥");
-        // 통화가 없는 영토(남극)는 비어 있어도 적재가 실패하지 않는다.
-        assertThat(countryRepository.findById("AQ")).map(CountryEntity::getCurrencyCode).isEmpty();
+        assertThat(countryRepository.findById("AQ")).isEmpty();
+        assertThat(countryRepository.findById("VA")).isPresent();
+        assertThat(countryRepository.findById("PS")).isPresent();
     }
 
     @Test
@@ -224,7 +242,7 @@ class LocationSeedLoaderTest {
 
         loader.run(null);
 
-        assertThat(countryRepository.count()).isGreaterThan(200);
+        assertThat(countryRepository.count()).isEqualTo(195);
         Long stale = jdbc.queryForObject(
                 "select count(*) from cities where country_name_ko = ?", Long.class, "낡은국가명");
         assertThat(stale).isZero();

@@ -66,6 +66,28 @@ class LocationQueryServiceTest {
         return CityEntity.of(id, nameKo, nameEn, country.getCountryId(), country.getNameKo(), 0L);
     }
 
+    @Test
+    void 코스_목적지는_입력_언어별_등록_표시명으로_정규화한다() {
+        when(countryRepository.findByAnySearchName("japan")).thenReturn(Optional.of(JAPAN));
+        when(cityRepository.findByCountryIdAndAnySearchName(eq("JP"), eq("tokyo"), any()))
+                .thenReturn(List.of(city("1", "도쿄", "Tokyo", JAPAN)));
+        when(cityRepository.findByCountryIdAndAnySearchName(eq("JP"), eq("도쿄"), any()))
+                .thenReturn(List.of(city("1", "도쿄", "Tokyo", JAPAN)));
+
+        assertThat(service.findDestination(" JAPAN ", "tOkyo"))
+                .contains(new DestinationReader.Destination("Japan", "Tokyo"));
+        assertThat(service.findDestination("Japan", " 도 쿄 "))
+                .contains(new DestinationReader.Destination("Japan", "도쿄"));
+    }
+
+    @Test
+    void 한_국가의_동명_도시는_임의로_선택하지_않는다() {
+        when(countryRepository.findByAnySearchName("대한민국")).thenReturn(Optional.of(KOREA));
+        when(cityRepository.findByCountryIdAndAnySearchName(eq("KR"), eq("광주"), any()))
+                .thenReturn(List.of(city("1", "광주", "Gwangju", KOREA), city("2", "광주", "Gwangju", KOREA)));
+        assertThat(service.findDestination("대한민국", "광주")).isEmpty();
+    }
+
     // ===== API-LOC-1 국가 전체 목록 =====
 
     @Test

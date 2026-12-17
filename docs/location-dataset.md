@@ -14,10 +14,11 @@
 
 | 항목 | 출처 |
 | :--- | :--- |
-| 국가 목록·한국어명·영문명 | [CLDR](https://github.com/unicode-org/cldr-json) `cldr-localenames-full/main/{ko,en}/territories.json` |
+| 서비스 국가 범위 | [UN 회원국 193개국](https://www.un.org/en/about-us/member-states)과 [비회원 옵서버](https://www.un.org/en/about-us/non-member-states) 교황청(VA, 바티칸 시국)·팔레스타인(PS) |
+| 국가 한국어명·영문명 | [CLDR](https://github.com/unicode-org/cldr-json) `cldr-localenames-full/main/{ko,en}/territories.json` 및 수동 보정 |
 | 국가 통화 코드·기호 | CLDR `cldr-core/supplemental/currencyData.json`(영토→통화) + `cldr-numbers-full/main/ko/currencies.json`(기호, 좁은 기호 우선: ¥·$·฿) |
-| 국가 수도 | GeoNames `cities15000` 의 feature code `PPLC` (여럿이면 인구 최다) |
-| 도시 목록·인구·소속 국가 | [GeoNames](https://download.geonames.org/export/dump/) `cities15000` (인구 15,000명 이상) 중 §선정 규칙 통과분 |
+| 국가 수도 | GeoNames `cities5000` 의 feature code `PPLC` (여럿이면 인구 최다) |
+| 도시 목록·인구·소속 국가 | [GeoNames](https://download.geonames.org/export/dump/) `cities5000` 중 §선정 규칙 통과분 |
 | 도시 한국어명 | 덮어쓰기 파일 > GeoNames `alternateNamesV2` (`isolanguage=ko`) > [Wikidata](https://www.wikidata.org) 한국어 라벨(`P1566` GeoNames ID 로 연결) |
 | 도시 영문명 | 덮어쓰기 파일 > GeoNames `alternateNamesV2` (`isolanguage=en`) > GeoNames `name` > `asciiname` |
 | 도시 대표 사진 | [Pixabay API](https://pixabay.com/api/docs/) — 아래 §도시 사진 |
@@ -51,8 +52,8 @@ scripts/
 
 ## 선정 규칙 (도시)
 
-0. **도시의 일부(GeoNames feature code `PPLX`)는 뺀다** — 푸둥·코파카바나·두바이 마리나·시흥동 같은 구역은
-   여행 목적지로 고르는 단위가 아니다. 덮어쓰기 파일에 적으면 살릴 수 있다.
+0. **지원 국가에 속한 도시만 선택한다.** 도시의 국가 코드는 GeoNames에서 가져온다. 제외한 지역의 도시는 다른 국가로 옮기지 않는다.
+   `PPLX`·`PPLH`·`PPLL`, 뉴욕 자치구와 파리 행정구 등 확인된 하위 지역은 제외한다. 싱가포르는 도시 전체만 제공한다.
 1. **한국어명이 있어야 한다.** GeoNames → Wikidata → 덮어쓰기 파일 어디에도 없으면 뺀다. 빌드가
    `build/location-dataset/missing-ko.tsv` 에 뺀 도시를 인구순으로 남기므로, 여행지가 보이면 덮어쓰기
    파일에 적어 살린다(암스테르담·하이퐁·사이타마·포르투처럼 출처 연결이 어긋난 주요 도시가 실제로 있었다).
@@ -62,8 +63,16 @@ scripts/
    암마인·오데르, 푸저우 福州·抚州, Sendai 仙台·川内). 명세에 `cityId`가 없어 FE 는 이름만 보내므로 둘을
    구분할 길이 없다 — 어느 언어로 목록을 보든 마찬가지다.
 
-2026-10-19 기준 6,367개 도시(국가 257개). 전체 3만 4천 개 중 한국어명이 있는 것은 GeoNames 6천·Wikidata
-보강 2천 6백이고, 인구 하한까지 걸면 이 수가 된다.
+2026-12-17 기준 **195개국, 6,227개 도시**다. OCI 전환을 준비하며 도시 사진 목록은 비웠다. `cities.tsv`는 국가 코드별로 묶고
+같은 국가 안에서 인구 내림차순, 도시 ID 순으로 정렬한다. API는 기존처럼 표시명 오름차순으로 반환한다.
+
+### 코스 생성 시 검증
+
+- 국가별 등록 도시가 최소 한 개 있어야 한다. 국가·도시의 한영 이름을 정규화한 뒤 한 국가 안에서 하나의 도시만 찾을 수 있어야 한다.
+  오스트리아와 베트남의 `빈`처럼 소속이 다르면 두 도시 모두 유지한다.
+- 새 코스는 선택한 국가의 도시만 받는다. 부분 일치, 등록되지 않은 도시, 소속이 다른 도시는 HTTP 400으로 거절한다.
+  사진의 수도·대표 도시 대체 규칙은 코스 생성에 적용하지 않는다.
+- 기준 데이터 변경으로 기존 코스를 재작성하지 않는다. AI에 보낸 국가·도시와 여행 기간이 응답에서 바뀌면 저장하지 않는다.
 
 ### 한국어 표기 정리
 
@@ -125,12 +134,15 @@ scripts/
 
 ```bash
 python3 scripts/build-location-dataset.py                     # 국가+도시 전부 (표준 라이브러리만 사용)
+python3 scripts/build-location-dataset.py --reuse-city-names  # 기존 도시 한영 표기 재사용, GeoNames로 소속과 인구 재검증
 python3 scripts/build-location-dataset.py --countries-only    # 국가만 (통화·수도 갱신, 200MB 다운로드 없음)
 python3 scripts/build-location-dataset.py --min-population 100000   # 인구 하한 변경
 python3 scripts/build-location-dataset.py --no-wikidata       # Wikidata 없이 (GeoNames·덮어쓰기만)
-python3 scripts/build-location-dataset.py --version cldr-geonames-wikidata-20261101   # 버전 문자열 지정
+python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2   # 동일 날짜에 다시 갱신하는 경우
 ```
 
+- 이번 목록은 `--reuse-city-names`로 만들었다. 기존 번역이나 수동 보정이 없는 새 도시를 더하려면 일반 모드로 갱신한다.
+  최신 원본이 필요하면 빈 경로를 `--work-dir`로 지정한다. 새 국가 코드를 추가하거나 삭제할 때는 생성기와 계약 테스트의 명단을 함께 검토한다.
 - 원본은 `build/location-dataset/`에 캐시된다(`alternateNamesV2.zip`이 200MB 가량이라 최초 실행은 오래
   걸린다). Wikidata 조회 결과도 `wikidata-ko.json`에 캐시되며, 새로 받으려면 지운다.
 - Wikidata 는 공식 SPARQL(`query.wikidata.org`)이 장애 시 분당 1회로 조이는 일이 있어 **QLever 미러**

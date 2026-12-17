@@ -31,7 +31,7 @@ public interface CityRepository extends JpaRepository<CityEntity, String> {
 
     /**
      * 국가 안에서 정규화된 이름으로 완전 일치(두 언어 모두), 인구순. 같은 나라에 동명 도시가 있으면
-     * (미국의 Springfield 등) 인구가 많은 쪽이 앞이다 — 호출자는 첫 행만 쓴다.
+     * 사진 조회는 첫 행을 쓰고 코스 생성은 두 건까지 조회해 모호한 목적지를 거부한다.
      */
     @Query("""
             select c from CityEntity c

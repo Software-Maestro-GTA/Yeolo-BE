@@ -12,8 +12,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 도시 기준 정보 (API-LOC-2/3, 도시 사진 폴백). GeoNames {@code cities15000}(인구 15,000명 이상 도시) 중
- * 한국어명이 있고 인구 하한을 넘는 도시를 부팅 시 적재한다({@code LocationSeedLoader},
+ * 도시 기준 정보 (API-LOC-2/3, 도시 사진 폴백). GeoNames {@code cities5000} 중
+ * 지원 국가의 한국어명이 있는 도시를 인구 기준 및 수도·관광지 예외에 따라 적재한다({@code LocationSeedLoader},
  * docs/location-dataset.md §선정 규칙).
  *
  * <p>{@link CountryEntity}와 같은 이유로 병합형 참조 데이터다(docs/architecture.md §1-1).
