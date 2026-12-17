@@ -2,11 +2,17 @@ package com.soma.yeolo.user.repository;
 
 import com.soma.yeolo.user.domain.Provider;
 import com.soma.yeolo.user.entity.User;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
+
+    /** 동의 변경, 회원탈퇴, 분석 결과 저장은 모두 사용자 행부터 잠근다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<User> findForUpdateById(UUID id);
 
     Optional<User> findByProviderAndProviderUserId(Provider provider, String providerUserId);
 

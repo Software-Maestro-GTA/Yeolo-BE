@@ -1,5 +1,6 @@
 package com.soma.yeolo.user.service;
 
+import com.soma.yeolo.consent.service.PhotoAnalysisRevoked;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.user.client.ProfileImageStorage;
@@ -9,6 +10,7 @@ import com.soma.yeolo.user.service.port.RefreshTokenRevoker;
 import com.soma.yeolo.user.service.port.TasteProfileEraser;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,7 @@ public class UserWithdrawalService {
     private final RefreshTokenRevoker refreshTokenRevoker;
     private final TasteProfileEraser tasteProfileEraser;
     private final ProfileImageStorage profileImageStorage;
+    private final ApplicationEventPublisher events;
 
     /**
      * 사용자를 탈퇴 처리한다. 사용자가 없으면 {@link ErrorCode#USER_NOT_FOUND}(404).
@@ -42,10 +45,11 @@ public class UserWithdrawalService {
      */
     @Transactional
     public void withdraw(UUID userId) {
-        User user = userRepository.findById(userId)
+        User user = userRepository.findForUpdateById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
         user.withdraw();
+        events.publishEvent(new PhotoAnalysisRevoked(userId, ErrorCode.UNAUTHORIZED));
         tasteProfileEraser.eraseAll(userId);
         refreshTokenRevoker.revoke(userId);
         profileImageStorage.deleteAll(userId);

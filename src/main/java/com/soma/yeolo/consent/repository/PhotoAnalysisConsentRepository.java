@@ -16,4 +16,7 @@ public interface PhotoAnalysisConsentRepository extends JpaRepository<PhotoAnaly
      * 동시에 들어온 두 요청이 같은 {@code agreedAt}을 가질 수 있어 {@code createdAt}을 보조 정렬로 둔다.
      */
     Optional<PhotoAnalysisConsent> findTopByUserIdOrderByAgreedAtDescCreatedAtDesc(UUID userId);
+
+    /** 철회 뒤 재동의한 경우에도 이전 분석의 효력이 끝났는지 판단한다. */
+    Optional<PhotoAnalysisConsent> findTopByUserIdAndAgreedFalseOrderByAgreedAtDescCreatedAtDesc(UUID userId);
 }

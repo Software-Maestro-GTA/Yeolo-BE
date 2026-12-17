@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class UserWithdrawalServiceTest {
@@ -39,6 +40,9 @@ class UserWithdrawalServiceTest {
     @Mock
     private ProfileImageStorage profileImageStorage;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private UserWithdrawalService userWithdrawalService;
 
@@ -50,7 +54,7 @@ class UserWithdrawalServiceTest {
     void 탈퇴하면_계정_식별정보를_파기하고_세션을_무효화한다() {
         UUID userId = UUID.randomUUID();
         User user = activeUser();
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(user));
 
         userWithdrawalService.withdraw(userId);
 
@@ -67,7 +71,7 @@ class UserWithdrawalServiceTest {
     @Test
     void 탈퇴하면_저장소의_프로필_이미지도_파기한다() {
         UUID userId = UUID.randomUUID();
-        when(userRepository.findById(userId)).thenReturn(Optional.of(activeUser()));
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(activeUser()));
 
         userWithdrawalService.withdraw(userId);
 
@@ -78,7 +82,7 @@ class UserWithdrawalServiceTest {
     @Test
     void 탈퇴하면_취향_프로필도_파기한다() {
         UUID userId = UUID.randomUUID();
-        when(userRepository.findById(userId)).thenReturn(Optional.of(activeUser()));
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(activeUser()));
 
         userWithdrawalService.withdraw(userId);
 
@@ -89,7 +93,7 @@ class UserWithdrawalServiceTest {
     @Test
     void 이미지_파기에_실패하면_예외를_전파해_탈퇴를_되돌린다() {
         UUID userId = UUID.randomUUID();
-        when(userRepository.findById(userId)).thenReturn(Optional.of(activeUser()));
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(activeUser()));
         doThrow(new BusinessException(ErrorCode.PROFILE_IMAGE_DELETE_FAILED))
                 .when(profileImageStorage).deleteAll(userId);
 
@@ -103,7 +107,7 @@ class UserWithdrawalServiceTest {
     @Test
     void 사용자가_없으면_USER_NOT_FOUND_예외를_던지고_아무것도_파기하지_않는다() {
         UUID userId = UUID.randomUUID();
-        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> userWithdrawalService.withdraw(userId))
                 .isInstanceOf(BusinessException.class)
