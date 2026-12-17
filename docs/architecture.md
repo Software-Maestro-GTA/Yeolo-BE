@@ -83,9 +83,10 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 ## 2. 영속성 (JPA)
 
-- **스키마 관리** — PostgreSQL의 `jobs`는 [Flyway V1](../src/main/resources/db/migration/V1__create_jobs.sql)에서 준비한다.
+- **스키마 관리** — PostgreSQL의 `jobs`는 [Flyway V1](../src/main/resources/db/migration/V1__create_jobs.sql),
+  `refresh_tokens`는 [Flyway V2](../src/main/resources/db/migration/V2__independent_login_sessions.sql)에서 준비한다.
   Hibernate 초기화 전에 실행하며, 기존 DB는 버전 0에서 시작한다. 실행 중인 작업의 조건부 유일 인덱스는
-  JPA 매핑만으로 생성할 수 없다. 이 테이블의 후속 변경은 새 버전의 SQL로 추가한다.
+  JPA 매핑만으로 생성할 수 없다. 두 테이블의 후속 변경은 새 버전의 SQL로 추가한다.
 - 그 외 테이블은 기존 Hibernate 설정과 엔티티를 기준으로 관리한다.
   - `local`: `spring.jpa.hibernate.ddl-auto=update`
   - `dev`: `update` — 스키마가 자주 바뀌는 단계라 배포마다 손으로 DDL을 넣지 않는다.
@@ -107,12 +108,11 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 ## 3. 인증 (OAuth2 + JWT)
 
-- Google OAuth 인가코드 → 토큰 교환 → 사용자 upsert → **Access/Refresh JWT 발급**. (명세 API-FB-1)
-- **Refresh Token은 DB 테이블에 저장** (`RefreshToken` 엔티티, `auth` 도메인).
-  - 저장 값: `userId`, 토큰 **해시**(평문 저장 금지), `expiresAt`.
-  - 재발급 시 회전(rotation), 로그아웃/탈취 시 revoke 가능하도록 설계.
-  - (추후 필요 시 Redis로 이전 가능한 구조로 추상화 여지 남길 것.)
-- Access Token은 무상태 검증(서명+만료). 인증 필터는 `global/security`에 배치.
+- Google·Apple의 플랫폼별 콜백 허용 목록과 클라이언트 설정은 [OAuth 로그인](../README.md#앱과-웹의-oauth-로그인)을 따른다.
+- 로그인마다 UUID를 발급해 두 JWT의 `sid`와 `refresh_tokens.id`에 사용한다. 각 행은 `user_id`, `platform`, Refresh Token의 SHA-256 해시와 `expires_at`을 가진다. 사용자당 세션 수에 제한을 두지 않는다.
+- Access Token은 기본 1시간이다. `JwtAuthenticationFilter`가 JWT 서명·용도·만료를 검사한 뒤 `ActiveSessionChecker`로 활성 사용자와 해당 사용자의 미만료 세션을 확인한다. 인증 주체는 기존 UUID이며 상세 정보에 검증한 `SessionIdentity`를 보관한다.
+- 갱신은 해당 세션 행을 잠그고 저장된 해시가 일치할 때만 새 해시와 만료(기본 14일)를 기록한다. 매번 새 `jti`를 발급한다. 매일 한국 시각 03시에 만료 세션을 정리한다.
+- 현재 로그아웃은 해당 행만 삭제한다. 전체 로그아웃과 회원탈퇴는 사용자 행부터 잠가 해당 사용자의 모든 세션을 삭제한다. 커밋 후 보호 API와 SSE 재연결에서 즉시 거절한다. 작업 소유권과 멱등성은 계속 사용자 기준으로 확인한다.
 - 비밀값(client id/secret, JWT secret)은 환경변수 또는 `config/application-local.properties`로 설정합니다.
 
 ## 4. API 응답 · 예외

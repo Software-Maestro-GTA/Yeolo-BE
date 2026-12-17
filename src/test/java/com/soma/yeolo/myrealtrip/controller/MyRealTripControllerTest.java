@@ -18,10 +18,11 @@ import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.exception.GlobalExceptionHandler;
 import com.soma.yeolo.global.exception.RateLimitExceededException;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.myrealtrip.domain.Airport;
 import com.soma.yeolo.myrealtrip.domain.Region;
 import com.soma.yeolo.myrealtrip.domain.Product;
@@ -81,13 +82,15 @@ class MyRealTripControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
     void authenticate() {
-        when(jwtTokenProvider.parseAccessTokenUserId(TOKEN)).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken(TOKEN)).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
     }
 
     @Test

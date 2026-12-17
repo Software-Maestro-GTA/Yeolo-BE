@@ -11,10 +11,11 @@ import com.soma.yeolo.global.config.SecurityConfig;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.exception.GlobalExceptionHandler;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.location.domain.LocationLanguage;
 import com.soma.yeolo.location.dto.CityListResponse;
 import com.soma.yeolo.location.dto.CountryListResponse;
@@ -57,7 +58,7 @@ class LocationControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     @org.junit.jupiter.api.BeforeEach
     void defaultLanguage() {
@@ -193,7 +194,9 @@ class LocationControllerTest {
     @Test
     void 로그인_사용자는_식별자를_리졸버에_넘겨_저장된_언어_설정을_반영한다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         when(languageResolver.resolve(eq("ko"), eq(userId))).thenReturn(EN);
         when(locationQueryService.listCities("일본", EN)).thenReturn(new CityListResponse(
                 List.of(new CityListResponse.City("Tokyo"))));

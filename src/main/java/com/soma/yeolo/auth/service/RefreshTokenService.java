@@ -1,55 +1,99 @@
 package com.soma.yeolo.auth.service;
 
+import com.soma.yeolo.auth.ClientPlatform;
+import com.soma.yeolo.auth.dto.TokenRefreshResponse;
 import com.soma.yeolo.auth.entity.RefreshToken;
 import com.soma.yeolo.auth.repository.RefreshTokenRepository;
+import com.soma.yeolo.global.exception.BusinessException;
+import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
+import com.soma.yeolo.global.security.JwtTokenProvider;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.global.security.TokenHasher;
+import com.soma.yeolo.user.entity.User;
+import com.soma.yeolo.user.repository.UserRepository;
 import com.soma.yeolo.user.service.port.RefreshTokenRevoker;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-public class RefreshTokenService implements RefreshTokenRevoker {
+public class RefreshTokenService implements RefreshTokenRevoker, ActiveSessionChecker {
 
-    private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshTokenRepository sessions;
+    private final UserRepository users;
+    private final JwtTokenProvider tokens;
 
-    /** 사용자당 1개의 Refresh Token을 해시로 저장한다. 이미 있으면 회전(갱신). */
     @Transactional
-    public void issue(UUID userId, String rawToken, Instant expiresAt) {
-        String hash = TokenHasher.sha256Hex(rawToken);
-        refreshTokenRepository.findByUserId(userId)
-                .ifPresentOrElse(
-                        token -> token.rotate(hash, expiresAt),
-                        () -> refreshTokenRepository.save(RefreshToken.create(userId, hash, expiresAt))
-                );
+    public TokenRefreshResponse issue(UUID userId, ClientPlatform platform) {
+        if (!lockUser(userId).isActive()) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        var refresh = tokens.createRefreshToken(session);
+        sessions.save(new RefreshToken(session, platform, TokenHasher.sha256Hex(refresh.token()), refresh.expiresAt()));
+        return new TokenRefreshResponse(tokens.createAccessToken(session), refresh.token());
     }
 
-    /**
-     * 제시된 Refresh Token이 현재 저장된 토큰과 일치하고 아직 유효한지 (API-AUTH-3).
-     *
-     * <p>JWT 서명·만료 검증만으로는 부족하다 — 로그아웃·탈퇴로 무효화됐거나, 회전으로 이미 교체된
-     * 옛 토큰도 서명은 그대로 유효하기 때문이다. 저장된 해시와 대조해 "지금 살아 있는 세션인가"까지
-     * 확인한다. 저장 레코드의 만료도 함께 보아 JWT만 위조 없이 오래된 경우를 막는다.
-     */
+    @Override
     @Transactional(readOnly = true)
-    public boolean matches(UUID userId, String rawToken) {
-        String hash = TokenHasher.sha256Hex(rawToken);
-        return refreshTokenRepository.findByUserId(userId)
-                .filter(token -> token.getTokenHash().equals(hash))
-                .filter(token -> token.getExpiresAt().isAfter(Instant.now()))
-                .isPresent();
+    public boolean isActive(SessionIdentity session) {
+        return sessions.isActive(session.sessionId(), session.userId(), Instant.now());
     }
 
-    /**
-     * 사용자의 Refresh Token을 삭제해 무효화한다. 없으면 무시(멱등).
-     * 로그아웃(API-AUTH-4)·회원탈퇴(API-USER-2) 공통 세션 종료 경로.
-     */
+    /** 검증부터 교체까지 행 잠금을 유지한다. 갱신 경로에서는 절대로 세션을 새로 만들지 않는다. */
+    @Transactional
+    public TokenRefreshResponse rotate(SessionIdentity session, String rawToken) {
+        RefreshToken stored = sessions.lockActive(session.sessionId(), session.userId(), Instant.now())
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+        if (!stored.getExpiresAt().isAfter(Instant.now())
+                || !stored.getTokenHash().equals(TokenHasher.sha256Hex(rawToken))) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+
+        var refresh = tokens.createRefreshToken(session);
+        stored.rotate(TokenHasher.sha256Hex(refresh.token()), refresh.expiresAt());
+        return new TokenRefreshResponse(tokens.createAccessToken(session), refresh.token());
+    }
+
+    @Transactional
+    public void logout(SessionIdentity session) {
+        if (sessions.deleteSession(session.sessionId(), session.userId()) != 1) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+    }
+
+    @Transactional
+    public void logoutAll(SessionIdentity session) {
+        if (lockUser(session.userId()).isWithdrawn()) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        if (!isActive(session)) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        sessions.deleteAllForUser(session.userId());
+    }
+
+    // 로그인과 전체 로그아웃, 회원탈퇴는 사용자 행부터 잠가 세션 생성과 전체 삭제 순서를 정한다.
+    private User lockUser(UUID userId) {
+        return users.findForUpdateById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+    }
+
+    /** 회원탈퇴 트랜잭션에 참여한다. 호출 측에서 사용자 행을 이미 잠근 상태다. */
     @Override
     @Transactional
     public void revoke(UUID userId) {
-        refreshTokenRepository.deleteByUserId(userId);
+        sessions.deleteAllForUser(userId);
+    }
+
+    @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Seoul")
+    @Transactional
+    public void cleanExpired() {
+        sessions.deleteExpired(Instant.now());
     }
 }

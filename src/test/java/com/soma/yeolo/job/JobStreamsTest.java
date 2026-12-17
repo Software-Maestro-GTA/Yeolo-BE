@@ -23,7 +23,8 @@ import com.soma.yeolo.course.client.AiCourseClient;
 import com.soma.yeolo.course.dto.CourseCreationEvents.CompleteData;
 import com.soma.yeolo.course.repository.CourseJpaRepository;
 import com.soma.yeolo.global.response.ApiResponse;
-import com.soma.yeolo.global.security.JwtTokenProvider;
+import com.soma.yeolo.auth.ClientPlatform;
+import com.soma.yeolo.auth.service.RefreshTokenService;
 import com.soma.yeolo.global.sse.Progress;
 import com.soma.yeolo.preference.dto.UserPreferenceRequest;
 import com.soma.yeolo.preference.service.UserPreferenceService;
@@ -73,7 +74,7 @@ class JobStreamsTest {
             {"destinationCountry":"대한민국","destinationCity":"제주","startDate":"2026-08-01",
              "totalDays":3,"budget":1500000}
             """;
-    private static final String AUTH = "Bearer valid";
+    private String bearer;
     private final UUID id = UUID.randomUUID();
     private UUID userId;
 
@@ -84,7 +85,7 @@ class JobStreamsTest {
     @Autowired PhotoAnalysisConsentService consent;
     @Autowired CourseJpaRepository courses;
     @Autowired JobStore jobs;
-    @MockitoBean JwtTokenProvider tokens;
+    @Autowired RefreshTokenService sessions;
     @MockitoBean AiCourseClient ai;
     @MockitoBean AiTasteProfileClient taste;
     @MockitoBean(answers = Answers.CALLS_REAL_METHODS) ReverseGeocodeClient geocoding;
@@ -93,17 +94,17 @@ class JobStreamsTest {
     void setup() {
         userId = users.saveAndFlush(User.createOAuthUser(Provider.GOOGLE, UUID.randomUUID().toString(),
                 null, "사용자", null)).getId();
-        when(tokens.parseAccessTokenUserId("valid")).thenReturn(userId);
+        bearer = "Bearer " + sessions.issue(userId, ClientPlatform.IOS).accessToken();
         preference.updateMbti(userId, new UserPreferenceRequest("ENFP"));
     }
 
     private MockHttpServletRequestBuilder start(String path, String key, String body) {
-        return post(path).header("Authorization", AUTH).header("Idempotency-Key", key)
+        return post(path).header("Authorization", bearer).header("Idempotency-Key", key)
                 .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     private MockHttpServletRequestBuilder events(String path) {
-        return get(path, id).header("Authorization", AUTH).accept(MediaType.TEXT_EVENT_STREAM);
+        return get(path, id).header("Authorization", bearer).accept(MediaType.TEXT_EVENT_STREAM);
     }
 
     private MvcResult stream(MockHttpServletRequestBuilder requestBuilder) throws Exception {
@@ -130,7 +131,7 @@ class JobStreamsTest {
 
     @Test
     void 키_없는_요청도_목적지를_확인하고_AI에는_등록된_표시명만_보낸다() throws Exception {
-        mvc.perform(post(COURSES).header("Authorization", AUTH)
+        mvc.perform(post(COURSES).header("Authorization", bearer)
                         .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON)
                         .content(BODY.replace("대한민국", "일본")))
                 .andExpect(status().isBadRequest()).andExpect(request().asyncNotStarted());
@@ -138,7 +139,7 @@ class JobStreamsTest {
 
         when(ai.generateCourse(any(), any())).thenReturn(CourseResultFixture.valid());
         String body = BODY.replace("대한민국", " 대한 민국 ").replace("제주", " 제 주 ");
-        var generated = stream(post(COURSES).header("Authorization", AUTH)
+        var generated = stream(post(COURSES).header("Authorization", bearer)
                 .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON).content(body));
         assertThat(result(generated)).contains("event:complete");
         verify(ai).generateCourse(argThat(input ->
@@ -179,7 +180,7 @@ class JobStreamsTest {
         var saved = courses.findByUserIdOrderByCreatedAtDesc(userId).getFirst();
         assertThat(saved.getItinerary()).doesNotContain("mapImageUrl", "staticmap", "test-static-key");
         String path = "$.data.course.itinerary.days";
-        mvc.perform(get(COURSES + "/{id}", saved.getId()).header("Authorization", AUTH))
+        mvc.perform(get(COURSES + "/{id}", saved.getId()).header("Authorization", bearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(path + "[0].mapImageUrl").value(Matchers.startsWith(
                         "https://maps.googleapis.com/maps/api/staticmap?")))
@@ -258,7 +259,9 @@ class JobStreamsTest {
         mvc.perform(events(COURSE_EVENTS)).andExpect(status().isNotFound());
         consent.save(userId, new PhotoConsentRequest(false, "v1"));
         mvc.perform(events(TASTE_EVENTS)).andExpect(status().isForbidden());
-        when(tokens.parseAccessTokenUserId("valid")).thenReturn(UUID.randomUUID());
+        UUID other = users.saveAndFlush(User.createOAuthUser(Provider.GOOGLE, UUID.randomUUID().toString(),
+                null, "다른 사용자", null)).getId();
+        bearer = "Bearer " + sessions.issue(other, ClientPlatform.WEB).accessToken();
         mvc.perform(events(TASTE_EVENTS)).andExpect(status().isNotFound());
         verifyNoInteractions(taste, geocoding);
     }
@@ -269,7 +272,7 @@ class JobStreamsTest {
             mvc.perform(start(COURSES, invalid, BODY)).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.status").value(400));
         }
-        mvc.perform(get(COURSE_EVENTS, "invalid").header("Authorization", AUTH))
+        mvc.perform(get(COURSE_EVENTS, "invalid").header("Authorization", bearer))
                 .andExpect(status().isBadRequest());
         mvc.perform(events(COURSE_EVENTS)).andExpect(status().isNotFound());
         verifyNoInteractions(ai);
@@ -325,7 +328,7 @@ class JobStreamsTest {
         var start = result(stream(start(TASTE, id.toString(), body)));
         var saved = profiles.findFirstByUserIdOrderByUpdatedAtDesc(userId).orElseThrow();
         assertThat(saved.getSummary()).contains("분석 결과 원문");
-        mvc.perform(get("/api/users/me/taste-profile").header("Authorization", AUTH))
+        mvc.perform(get("/api/users/me/taste-profile").header("Authorization", bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.intro").value("분석 결과 원문"));
         assertThat(start).contains("요약 중", "tasteProfileId", saved.getId().toString())
                 .doesNotContain("분석 결과 원문", "sourceType", "photo0");

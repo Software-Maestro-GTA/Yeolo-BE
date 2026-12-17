@@ -1,5 +1,6 @@
 package com.soma.yeolo.auth.controller;
 
+import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.auth.dto.AppleLoginRequest;
 import com.soma.yeolo.auth.dto.AppleLoginResponse;
 import com.soma.yeolo.auth.dto.GoogleLoginRequest;
@@ -9,11 +10,11 @@ import com.soma.yeolo.auth.dto.TokenRefreshRequest;
 import com.soma.yeolo.auth.dto.TokenRefreshResponse;
 import com.soma.yeolo.auth.service.AuthService;
 import com.soma.yeolo.global.response.ApiResponse;
+import com.soma.yeolo.global.security.SessionIdentity;
 import jakarta.validation.Valid;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.annotation.CurrentSecurityContext;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,15 +33,19 @@ public class AuthController {
 
     /** Google OAuth 로그인 (API-AUTH-1). */
     @PostMapping("/google")
-    public ApiResponse<GoogleLoginResponse> googleLogin(@Valid @RequestBody GoogleLoginRequest request) {
-        GoogleLoginResponse response = authService.loginWithGoogle(request);
+    public ApiResponse<GoogleLoginResponse> googleLogin(
+            @RequestHeader(value = "X-Client-Platform", required = false) String platform,
+            @Valid @RequestBody GoogleLoginRequest request) {
+        GoogleLoginResponse response = authService.loginWithGoogle(request, ClientPlatform.parse(platform));
         return ApiResponse.success("로그인 성공", response);
     }
 
     /** Apple OAuth 로그인 (API-AUTH-2). */
     @PostMapping("/apple")
-    public ApiResponse<AppleLoginResponse> appleLogin(@Valid @RequestBody AppleLoginRequest request) {
-        AppleLoginResponse response = authService.loginWithApple(request);
+    public ApiResponse<AppleLoginResponse> appleLogin(
+            @RequestHeader(value = "X-Client-Platform", required = false) String platform,
+            @Valid @RequestBody AppleLoginRequest request) {
+        AppleLoginResponse response = authService.loginWithApple(request, ClientPlatform.parse(platform));
         return ApiResponse.success("로그인 성공", response);
     }
 
@@ -69,11 +74,20 @@ public class AuthController {
         return null;
     }
 
-    /** 로그아웃 (API-AUTH-4). Access Token으로 식별된 사용자의 Refresh Token을 무효화한다. */
+    /** API-AUTH-4. 구버전 앱의 본문은 받되 종료 대상은 검증된 Access Token으로만 결정한다. */
     @PostMapping("/logout")
-    public ApiResponse<Void> logout(@AuthenticationPrincipal UUID userId,
-                                    @RequestBody(required = false) LogoutRequest request) {
-        authService.logout(userId);
+    public ApiResponse<Void> logout(
+            @CurrentSecurityContext(expression = "authentication.details") SessionIdentity session,
+            @RequestBody(required = false) LogoutRequest request) {
+        authService.logout(session);
         return ApiResponse.success("로그아웃 성공", null);
+    }
+
+    /** API-AUTH-5. 호출한 세션을 포함한 동일 계정의 모든 세션을 종료한다. */
+    @PostMapping("/logout-all")
+    public ApiResponse<Void> logoutAll(
+            @CurrentSecurityContext(expression = "authentication.details") SessionIdentity session) {
+        authService.logoutAll(session);
+        return ApiResponse.success("전체 기기 로그아웃 성공", null);
     }
 }

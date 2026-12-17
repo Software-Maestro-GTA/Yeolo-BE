@@ -183,10 +183,10 @@ public class User extends BaseTimeEntity {
         releaseOAuthIdentity();
     }
 
-    /**
-     * 탈퇴 처리된 계정인지. {@code deletedAt}은 탈퇴 시에만 채워지므로 이 값 하나로 판정한다
-     * — 인증 필터의 탈퇴자 차단({@code UserRepository.existsByIdAndDeletedAtIsNotNull})과 같은 기준이다.
-     */
+    public boolean isActive() {
+        return status == UserStatus.ACTIVE && deletedAt == null;
+    }
+
     public boolean isWithdrawn() {
         return this.deletedAt != null;
     }

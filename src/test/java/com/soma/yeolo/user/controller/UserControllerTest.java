@@ -11,10 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.soma.yeolo.global.config.SecurityConfig;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.user.service.UserWithdrawalService;
 import java.util.UUID;
 import org.hamcrest.Matchers;
@@ -40,12 +41,14 @@ class UserControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     @Test
     void 회원탈퇴_성공시_200과_명세_봉투로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
 
         mockMvc.perform(delete("/api/users/me")
                         .header("Authorization", "Bearer valid-token")
@@ -62,7 +65,9 @@ class UserControllerTest {
     @Test
     void 회원탈퇴_바디_없이도_200으로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
 
         mockMvc.perform(delete("/api/users/me")
                         .header("Authorization", "Bearer valid-token"))
@@ -88,8 +93,9 @@ class UserControllerTest {
     @Test
     void 탈퇴한_사용자의_남은_토큰은_401로_거부한다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
-        when(withdrawnUserChecker.isWithdrawn(userId)).thenReturn(true);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(false);
 
         mockMvc.perform(delete("/api/users/me")
                         .header("Authorization", "Bearer valid-token"))
@@ -103,7 +109,9 @@ class UserControllerTest {
     @Test
     void 존재하지_않는_사용자_탈퇴는_404와_명세_메시지로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         doThrow(new BusinessException(ErrorCode.USER_NOT_FOUND))
                 .when(userWithdrawalService).withdraw(userId);
 

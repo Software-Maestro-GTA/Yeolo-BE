@@ -12,10 +12,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.soma.yeolo.course.service.CourseCreationService;
 import com.soma.yeolo.global.config.SecurityConfig;
 import com.soma.yeolo.global.exception.GlobalExceptionHandler;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.global.sse.SseSliceTestConfig;
 import java.util.UUID;
 import org.hamcrest.Matchers;
@@ -49,10 +50,12 @@ class CourseControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     private void authenticate() {
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(UUID.randomUUID());
+        var session = new SessionIdentity(UUID.randomUUID(), UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
     }
 
     @ParameterizedTest

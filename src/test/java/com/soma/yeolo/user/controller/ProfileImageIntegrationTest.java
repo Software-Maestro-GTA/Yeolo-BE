@@ -24,7 +24,8 @@ import com.oracle.bmc.objectstorage.requests.PutObjectRequest;
 import com.oracle.bmc.objectstorage.responses.GetBucketResponse;
 import com.oracle.bmc.objectstorage.responses.GetObjectResponse;
 import com.oracle.bmc.objectstorage.responses.ListObjectsResponse;
-import com.soma.yeolo.global.security.JwtTokenProvider;
+import com.soma.yeolo.auth.ClientPlatform;
+import com.soma.yeolo.auth.service.RefreshTokenService;
 import com.soma.yeolo.user.domain.Provider;
 import com.soma.yeolo.user.entity.User;
 import com.soma.yeolo.user.repository.UserRepository;
@@ -51,7 +52,7 @@ class ProfileImageIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
-    @Autowired JwtTokenProvider tokens;
+    @Autowired RefreshTokenService sessions;
     @TestBean ObjectStorage objectStorage;
 
     static ObjectStorage objectStorage() {
@@ -85,7 +86,7 @@ class ProfileImageIntegrationTest {
         });
 
         UUID id = users.save(User.createOAuthUser(Provider.GOOGLE, "test", null, "user", null)).getId();
-        String bearer = "Bearer " + tokens.createAccessToken(id);
+        String bearer = "Bearer " + sessions.issue(id, ClientPlatform.IOS).accessToken();
         byte[] bytes = "RIFF1234WEBP".getBytes();
         String first = upload(id, bearer, bytes);
         mvc.perform(get(first)).andExpect(status().isOk()).andExpect(content().contentType("image/webp"))

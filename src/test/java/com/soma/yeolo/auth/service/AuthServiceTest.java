@@ -3,13 +3,12 @@ package com.soma.yeolo.auth.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.auth.client.AppleOAuthClient;
 import com.soma.yeolo.auth.client.GoogleOAuthClient;
 import com.soma.yeolo.auth.client.dto.AppleUserInfo;
@@ -23,7 +22,7 @@ import com.soma.yeolo.course.service.RecentCourseReader;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.security.JwtTokenProvider;
-import com.soma.yeolo.global.security.JwtTokenProvider.GeneratedToken;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.preference.domain.Mbti;
 import com.soma.yeolo.preference.service.UserMbtiReader;
 import com.soma.yeolo.tasteprofile.service.port.TasteProfileRepository;
@@ -31,7 +30,6 @@ import com.soma.yeolo.user.domain.Provider;
 import com.soma.yeolo.user.entity.User;
 import com.soma.yeolo.user.service.OAuthUserInfo;
 import com.soma.yeolo.user.service.UserService;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -69,12 +67,11 @@ class AuthServiceTest {
         User user = User.createOAuthUser(Provider.GOOGLE, "sub-1", "u@gmail.com", "홍길동", "http://img");
         ReflectionTestUtils.setField(user, "id", userId);
 
-        when(googleOAuthClient.authenticate("auth-code", "http://localhost/callback"))
+        when(googleOAuthClient.authenticate("auth-code", "http://localhost/callback", ClientPlatform.WEB))
                 .thenReturn(new GoogleUserInfo("sub-1", "u@gmail.com", "홍길동", "http://img", true));
         when(userService.upsertOnOAuthLogin(any(OAuthUserInfo.class))).thenReturn(user);
-        when(jwtTokenProvider.createAccessToken(userId)).thenReturn("access-token");
-        when(jwtTokenProvider.createRefreshToken(userId))
-                .thenReturn(new GeneratedToken("refresh-token", Instant.now().plusSeconds(1000)));
+        when(refreshTokenService.issue(userId, ClientPlatform.WEB))
+                .thenReturn(new TokenRefreshResponse("access-token", "refresh-token"));
         when(userMbtiReader.findMbti(userId))
                 .thenReturn(hasMbti ? Optional.of(Mbti.ENFP) : Optional.empty());
         // 취향 프로필 조회는 MBTI가 없을 때만 도달한다(doOnboarding의 && 단락 평가).
@@ -86,7 +83,7 @@ class AuthServiceTest {
     }
 
     private GoogleLoginResponse login() {
-        return authService.loginWithGoogle(new GoogleLoginRequest("auth-code", "http://localhost/callback"));
+        return authService.loginWithGoogle(new GoogleLoginRequest("auth-code", "http://localhost/callback"), ClientPlatform.WEB);
     }
 
     /** 앱이 로그인 직후 열어 줄 코스 (API-AUTH-1 명세 개정). */
@@ -125,7 +122,7 @@ class AuthServiceTest {
         assertThat(response.user().status()).isEqualTo("active");
         assertThat(response.user().lastLoginAt()).isNotNull();
 
-        verify(refreshTokenService).issue(eq(userId), eq("refresh-token"), any(Instant.class));
+        verify(refreshTokenService).issue(userId, ClientPlatform.WEB);
     }
 
     @Test
@@ -166,7 +163,7 @@ class AuthServiceTest {
 
     @Test
     void 이메일_미검증이면_인증실패_401로_처리하고_사용자를_생성하지_않는다() {
-        when(googleOAuthClient.authenticate("auth-code", "http://localhost/callback"))
+        when(googleOAuthClient.authenticate("auth-code", "http://localhost/callback", ClientPlatform.WEB))
                 .thenReturn(new GoogleUserInfo("sub-1", "u@gmail.com", "홍길동", "http://img", false));
 
         assertThatThrownBy(this::login)
@@ -183,12 +180,11 @@ class AuthServiceTest {
         User user = User.createOAuthUser(Provider.APPLE, "apple-sub", email, null, null);
         ReflectionTestUtils.setField(user, "id", userId);
 
-        when(appleOAuthClient.authenticate("apple-code", "http://localhost/callback", "id-token"))
+        when(appleOAuthClient.authenticate("apple-code", "http://localhost/callback", "id-token", ClientPlatform.IOS))
                 .thenReturn(new AppleUserInfo("apple-sub", email, emailVerified));
         when(userService.upsertOnOAuthLogin(any(OAuthUserInfo.class))).thenReturn(user);
-        when(jwtTokenProvider.createAccessToken(userId)).thenReturn("access-token");
-        when(jwtTokenProvider.createRefreshToken(userId))
-                .thenReturn(new GeneratedToken("refresh-token", Instant.now().plusSeconds(1000)));
+        when(refreshTokenService.issue(userId, ClientPlatform.IOS))
+                .thenReturn(new TokenRefreshResponse("access-token", "refresh-token"));
         when(userMbtiReader.findMbti(userId)).thenReturn(Optional.empty());
         when(tasteProfileRepository.existsByUserId(userId)).thenReturn(false);
         lenient().when(recentCourseReader.findRecentCourseId(userId)).thenReturn(Optional.empty());
@@ -197,7 +193,7 @@ class AuthServiceTest {
 
     private AppleLoginResponse appleLogin() {
         return authService.loginWithApple(
-                new AppleLoginRequest("apple-code", "http://localhost/callback", "id-token"));
+                new AppleLoginRequest("apple-code", "http://localhost/callback", "id-token"), ClientPlatform.IOS);
     }
 
     @Test
@@ -218,7 +214,7 @@ class AuthServiceTest {
         assertThat(response.user().status()).isEqualTo("active");
         assertThat(response.doOnboarding()).isTrue();
 
-        verify(refreshTokenService).issue(eq(userId), eq("refresh-token"), any(Instant.class));
+        verify(refreshTokenService).issue(userId, ClientPlatform.IOS);
     }
 
     @Test
@@ -232,7 +228,7 @@ class AuthServiceTest {
 
     @Test
     void 애플_email_verified가_false면_인증실패_401로_처리하고_사용자를_생성하지_않는다() {
-        when(appleOAuthClient.authenticate("apple-code", "http://localhost/callback", "id-token"))
+        when(appleOAuthClient.authenticate("apple-code", "http://localhost/callback", "id-token", ClientPlatform.IOS))
                 .thenReturn(new AppleUserInfo("apple-sub", "u@privaterelay.appleid.com", false));
 
         assertThatThrownBy(this::appleLogin)
@@ -245,30 +241,25 @@ class AuthServiceTest {
     }
 
     @Test
-    void 로그아웃은_사용자의_Refresh_Token을_무효화한다() {
-        UUID userId = UUID.randomUUID();
-
-        authService.logout(userId);
-
-        verify(refreshTokenService).revoke(eq(userId));
+    void 로그아웃과_전체_로그아웃은_서로_다른_범위에_적용된다() {
+        var session = new SessionIdentity(UUID.randomUUID(), UUID.randomUUID());
+        authService.logout(session);
+        verify(refreshTokenService).logout(session);
+        authService.logoutAll(session);
+        verify(refreshTokenService).logoutAll(session);
     }
 
     @Test
-    void 재발급은_토큰을_검증하고_Access와_Refresh를_함께_회전시킨다() {
-        UUID userId = UUID.randomUUID();
-        Instant expiresAt = Instant.now().plusSeconds(1209600);
-        when(jwtTokenProvider.parseRefreshTokenUserId("old-refresh")).thenReturn(userId);
-        when(refreshTokenService.matches(userId, "old-refresh")).thenReturn(true);
-        when(jwtTokenProvider.createAccessToken(userId)).thenReturn("new-access");
-        when(jwtTokenProvider.createRefreshToken(userId))
-                .thenReturn(new GeneratedToken("new-refresh", expiresAt));
+    void 재발급은_검증한_세션에_대해서만_토큰을_회전한다() {
+        var session = new SessionIdentity(UUID.randomUUID(), UUID.randomUUID());
+        when(jwtTokenProvider.parseRefreshToken("old-refresh")).thenReturn(session);
+        when(refreshTokenService.rotate(session, "old-refresh"))
+                .thenReturn(new TokenRefreshResponse("new-access", "new-refresh"));
 
         TokenRefreshResponse response = authService.refresh("old-refresh");
 
         assertThat(response.accessToken()).isEqualTo("new-access");
         assertThat(response.refreshToken()).isEqualTo("new-refresh");
-        // 새 토큰을 저장해야 방금 쓴 토큰이 무효가 된다(재사용 차단).
-        verify(refreshTokenService).issue(userId, "new-refresh", expiresAt);
     }
 
     @Test
@@ -283,7 +274,7 @@ class AuthServiceTest {
 
     @Test
     void 서명이_깨진_재발급_토큰은_401로_처리한다() {
-        when(jwtTokenProvider.parseRefreshTokenUserId("broken"))
+        when(jwtTokenProvider.parseRefreshToken("broken"))
                 .thenThrow(new IllegalArgumentException("bad token"));
 
         assertThatThrownBy(() -> authService.refresh("broken"))
@@ -292,20 +283,5 @@ class AuthServiceTest {
                 .isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
 
         verifyNoInteractions(refreshTokenService);
-    }
-
-    @Test
-    void 무효화됐거나_이미_회전된_재발급_토큰은_401로_처리한다() {
-        UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseRefreshTokenUserId("stale")).thenReturn(userId);
-        // 서명·만료는 멀쩡해도 저장된 토큰과 다르면(로그아웃·탈퇴·회전) 살아 있는 세션이 아니다.
-        when(refreshTokenService.matches(userId, "stale")).thenReturn(false);
-
-        assertThatThrownBy(() -> authService.refresh("stale"))
-                .isInstanceOf(BusinessException.class)
-                .extracting(e -> ((BusinessException) e).getErrorCode())
-                .isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
-
-        verify(jwtTokenProvider, never()).createAccessToken(userId);
     }
 }

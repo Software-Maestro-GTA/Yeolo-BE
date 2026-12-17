@@ -28,8 +28,7 @@ DB와 AI가 준비되면 BE가 시작되고 세 서비스의 상태 검사가 �
 - AI 컨테이너는 `../Yeolo-AI/.env`가 있으면 읽습니다. 실제 코스 생성에는 `GEMINI_API_KEY`,
   `ABTO_CALLING_KEY`, `GOOGLE_MAPS_API_KEY`가 필요하며 외부 API 비용이 발생할 수 있습니다.
   내부 인증 키는 Compose에서 양쪽에 같은 값으로 지정하고 LangSmith 추적은 끕니다.
-- 역지오코딩, 환율과 프로필 이미지는 기본적으로 스텁입니다. Google 로그인 설정
-  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`)과 파트너 키
+- 역지오코딩, 환율과 프로필 이미지는 기본적으로 스텁입니다. [로그인 설정](#앱과-웹의-oauth-로그인)과 파트너 키
   (`MY_REAL_TRIP_API_KEY`)는 필요한 경우 BE의 `.env`에 추가합니다. 파트너 API에는 송신 IP 등록도 필요합니다.
 - `docker compose ps`로 상태를 확인하고 `docker compose logs -f be ai`로 로그를 봅니다.
 - `docker compose stop`으로 중지하고 `docker compose up -d --wait`로 다시 시작합니다.
@@ -63,16 +62,40 @@ EXCHANGE_RATE_PROVIDER=stub PROFILE_IMAGE_PROVIDER=stub \
 
 기본 포트에서 기동한 뒤 `curl -fsS http://localhost:8080/actuator/health/readiness`로 상태를 확인할 수 있습니다.
 
+## 앱과 웹의 OAuth 로그인
+
+[Notion GTA 인증 명세](https://app.notion.com/p/3911d7341cda808c812deeeb162ac88d)에 맞춰 Google·Apple 로그인에
+`X-Client-Platform`을 보냅니다. 허용 값은 소문자 `ios`, `android`, `web`입니다. 모바일 브라우저도 `web`입니다.
+로그인 요청에 값이 없거나 올바르지 않으면 400입니다. 앱만 `X-App-Version`을 전송합니다.
+
+BE의 환경변수 또는 [로컬 설정 예시](src/main/resources/application-local.properties.example)를 사용하세요.
+허용 목록에는 플랫폼별로 요청의 `redirectUri` 전체를 등록합니다. 여러 주소는 쉼표로 구분합니다.
+경로나 끝의 슬래시까지 일치해야 하며 목록이 비어 있거나 불일치하면 외부 호출 전에 400으로 거절합니다.
+
+| 제공자 | 앱 | 웹 |
+| --- | --- | --- |
+| Google | `GOOGLE_IOS_REDIRECT_URIS`, `GOOGLE_ANDROID_REDIRECT_URIS` | `GOOGLE_WEB_REDIRECT_URIS` |
+| Apple | `APPLE_IOS_REDIRECT_URIS`, `APPLE_ANDROID_REDIRECT_URIS` | `APPLE_WEB_REDIRECT_URIS` |
+
+- Google은 공통 서버용 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 사용합니다. 개별 앱 목록을 설정하지 않은 경우에만 기존 `GOOGLE_REDIRECT_URI`를 앱에 사용합니다.
+- Apple은 앱에 `APPLE_CLIENT_ID`(App ID), 웹에 연결된 `APPLE_SERVICES_ID`를 사용합니다. 인가 코드 교환에는 `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`(.p8)도 필요합니다. 앱의 `EXPO_PUBLIC_REDIRECT_URI`가 Google과 같아도 Apple 목록에 따로 등록하세요.
+- 웹은 Google에 `https://<웹 도메인>/api/session/google/callback`, Apple에 `https://<웹 도메인>/api/session/apple/callback`을 등록하고 BE 목록에도 같은 값을 넣습니다. Google 로컬 개발은 `http://localhost:3000/api/session/google/callback`도 허용 목록에 넣을 수 있습니다. Next.js에서 콜백의 `state`를 검증한 뒤 인가 코드와 리디렉션 URI를 BE에 보냅니다.
+
+**전환 순서** — FE의 플랫폼 헤더와 제공자별 설정을 먼저 준비하고, 기존 BE 인스턴스를 모두 중지한 뒤 새 BE를 시작합니다.
+[Flyway V2](src/main/resources/db/migration/V2__independent_login_sessions.sql)가 사용자별 단일 세션 제약을 해제하고
+플랫폼 정보가 없는 기존 세션을 폐기합니다. 이전 토큰에는 `sid`가 없어 사용자는 한 번 다시 로그인해야 합니다.
+구버전 BE는 세션 폐기를 확인하지 않으므로 신구 버전을 동시에 운영하지 마세요.
+
 ## jobs 테이블과 Flyway
 
 PostgreSQL에서 BE를 기동하면 Hibernate 초기화 전에 [Flyway V1](src/main/resources/db/migration/V1__create_jobs.sql)이
 `jobs` 테이블과 인덱스를 준비합니다. `uq_jobs_running_user_type`은 `RUNNING` 행에만 적용됩니다.
 한 사용자가 코스 생성과 취향 분석을 한 건씩 동시에 실행할 수 있고, 종료된 작업은 새 작업을 막지 않습니다.
 
-- 빈 DB에서는 V1부터 실행합니다. 기존 테이블이 있고 Flyway 이력이 없는 DB는 버전 0을 기록한 뒤 V1을 적용합니다.
+- 빈 DB에서는 V1부터 실행합니다. 기존 테이블이 있고 Flyway 이력이 없는 DB는 버전 0을 기록한 뒤 V1과 V2를 순서대로 적용합니다.
   최초 기동 전 연결할 DB·스키마와 테이블 및 인덱스 생성 권한을 확인하세요.
-- 재기동 시에는 `flyway_schema_history`의 적용 이력과 체크섬을 검사합니다. 적용한 SQL은 유지하고 후속 변경은 V2부터 새 파일에 작성합니다.
-- V1은 `jobs`만 관리합니다. 다른 테이블은 로컬에서는 Hibernate `update`로 생성합니다.
+- 재기동 시에는 `flyway_schema_history`의 적용 이력과 체크섬을 검사합니다. 적용한 SQL은 유지하고 후속 변경은 V3부터 새 파일에 작성합니다.
+- V1은 `jobs`, V2는 `refresh_tokens`를 관리합니다. 다른 테이블은 로컬에서는 Hibernate `update`로 생성합니다.
   `JPA_DDL_AUTO=validate`인 환경은 나머지 테이블을 미리 준비해야 합니다.
 
 기존에 같은 사용자와 작업 종류에 `RUNNING` 행이 여러 건이거나 동명 인덱스의 정의가 다르면 기동이 중단됩니다.
@@ -88,7 +111,7 @@ WHERE schemaname = current_schema() AND tablename = 'jobs' AND indexname = 'uq_j
 ```
 
 H2 단위 테스트에서는 PostgreSQL 전용 SQL을 실행하지 않습니다. 다음 통합 검사는 네트워크가 격리된 일회용
-PostgreSQL 17과 BE 컨테이너로 신규 생성, 재기동, 기존 작업 보존, 중복 거절과 인덱스 충돌을 확인합니다.
+PostgreSQL 17과 BE 컨테이너로 신규 생성, 재기동, 기존 작업 보존, 중복 거절, 인덱스 충돌과 다중 세션 전환을 확인합니다.
 
 ```bash
 docker build -t yeolo-be-jobs-test .

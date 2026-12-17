@@ -38,7 +38,7 @@
 
 ### 시크릿은 파일에 넣지 않습니다
 
-`internalApiKey` · `jwtSecret` 은 **빈 값으로 커밋**됩니다. Postman 에서 채울 때는 반드시
+서버의 JWT 서명 키는 Postman에 입력하지 않습니다. Postman에서 `internalApiKey`를 채울 때는 반드시
 **`Current value` 칸에만** 입력하세요 — `Initial value` 에 넣으면 export 시 파일에 박혀 커밋됩니다.
 `baseUrl` · `googleClientId` · `googleRedirectUri` 는 비밀이 아니라 값이 채워진 채로 관리합니다
 (client_id 는 어차피 브라우저 주소창까지 노출되는 값입니다).
@@ -83,12 +83,19 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
 
 - `googleAuthCode`에 넣을 값은 FE OAuth 리다이렉트에서 받은 **1회용 인가 코드**입니다.
   한 번 쓰면 소모되므로 재실행할 때마다 새로 받아야 합니다. 받는 절차는 7절.
-- 서버에 `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI`가 설정돼 있어야 합니다.
+- [OAuth 설정](../../README.md#앱과-웹의-oauth-로그인)을 확인하세요. 로그인 시 플랫폼과 등록된 `redirectUri`가 일치해야 합니다.
 - Access Token은 **1시간**입니다. 만료되면 로그인을 반복하지 말고 `01. Auth`의
   `POST /api/auth/refresh`를 보내세요(Refresh Token 2주).
 
-`jwtSecret` 환경변수는 이제 **진단용으로만** 남겨 둡니다(7절의 401 판별). 요청 서명에는 쓰지
-않습니다.
+### 세션별 검증
+
+전용 테스트 계정으로 FE → BE 요청에 `X-Client-Platform: {{platform}}`을 추가합니다.
+
+1. 두 번 로그인해 세션 A와 B의 토큰 쌍을 따로 보관합니다. 같은 플랫폼에서도 두 세션이 모두 유효해야 합니다.
+2. A의 Refresh Token을 재발급하면 A의 이전 Refresh Token은 401을 반환하고, B의 기존 Access Token은 계속 사용할 수 있습니다.
+3. A의 Access Token으로 `POST {{baseUrl}}/api/auth/logout`을 호출하면 A의 갱신 전후 Access Token과 최신 Refresh Token이 모두 401을 반환해야 합니다.
+4. 한 번 더 로그인한 뒤 B의 Access Token으로 `POST {{baseUrl}}/api/auth/logout-all`을 호출합니다. 본문은 생략합니다. HTTP 200과 `{"status":200,"message":"전체 기기 로그아웃 성공","data":null}`을 확인합니다.
+5. B와 마지막 세션 모두 `GET /api/users/me/language` 및 토큰 재발급에서 401을 반환해야 합니다. 확인 후 로컬 토큰을 비웁니다.
 
 ## 4. 실행 순서
 
@@ -118,8 +125,7 @@ prod 도 쓰려면 `Yeolo-BE-Prod.postman_collection.json` 을 같은 방식으�
 - `09. MyRealTrip`(API-MRT-1~7, #131~#134)은 BE 가 마이리얼트립 파트너 API 를 대신 부릅니다. 로그인만 있으면
   되지만 **dev 서버에 `MY_REAL_TRIP_API_KEY` 가 있고 송신 IP 가 파트너에 등록돼 있어야** 200 이 납니다 —
   키가 없으면 500, IP 미등록이면 502 입니다(로그인 만료 401 이 아닙니다). 숙소 조회는 `mrtCheckIn`
-  이 **서울 기준 오늘 이후**여야 하므로 날짜가 지나면 변수 값을 올려 줍니다. 모든 FE→BE 요청에는
-  `X-App-Version: {{appVersion}}` 헤더가 들어 있습니다(SPEC a816a75 공통 헤더, BE 는 로그에만 남깁니다).
+  이 **서울 기준 오늘 이후**여야 하므로 날짜가 지나면 변수 값을 올려 줍니다.
   쿠폰 목록(API-MRT-7)은 파트너 호출 없이 `myrealtrip_coupons` 테이블을 읽습니다 — 행은 운영이
   `docs/ddl/myrealtrip_coupons.sql`로 넣고 `active`를 켜야 보이며, 켜기 전에는 200 + 빈 배열이 정상입니다.
 
@@ -187,7 +193,7 @@ Postman **Run folder**는 폴더 안 요청을 위에서부터 전부 보냅니�
 
 `POST /api/auth/refresh`(`01` 폴더)는 저장된 `refreshToken`으로 토큰을 재발급받아 환경변수를
 갱신합니다. **로그인으로 받은 Refresh Token에서만 동작합니다** — 서버가 DB에 저장된 해시와
-대조하기 때문에, 직접 서명해 만든 토큰은 서명이 맞아도 거부됩니다(`RefreshTokenService.matches`).
+대조하기 때문에, 직접 서명해 만든 토큰은 서명이 맞아도 거부됩니다(`RefreshTokenService.rotate`).
 
 ## 5. SSE 엔드포인트
 
@@ -240,172 +246,39 @@ dev를 가리킵니다. prod 컬렉션은 같은 자리에 `https://api.yeolo.ap
 
 ### 환경 변수 현재 상태
 
-값은 컬렉션의 **Variables** 탭에서 봅니다. 시크릿 두 개는 빈 값으로 커밋되므로 각자 채웁니다.
+값은 컬렉션의 **Variables** 탭에서 봅니다. 서버 JWT 서명 키는 필요하지 않습니다.
 
 | 변수 | 채워진 값 |
 | :--- | :--- |
 | `tokenMode` | `login` — 로그인으로 받은 `accessToken`을 씁니다. `mint`는 사용하지 않습니다(3절) |
-| `jwtSecret` | dev `was-secrets`의 `JWT_SECRET` |
+| `platform` | `ios`, `android`, `web` 중 하나. 모바일 브라우저는 `web` |
 | `userId` | 로그인 성공 시 자동 저장 |
 | `accessToken` | 로그인 성공 시 자동 저장 (1시간). curl에 그대로 복붙용 |
 | `refreshToken` | 로그인 성공 시 자동 저장 (2주). **로그인으로만 생깁니다** — 직접 서명해 넣을 수 없습니다 |
 | `internalApiKey` | BE↔AI 공유 키 — 8절 |
 | `shareToken` | 비어 있음. `08. Share`의 링크 생성 요청이 자동으로 채웁니다 |
-| `appVersion` | `1.0.0`. 모든 FE→BE 요청의 `X-App-Version` 헤더 값. 실제 앱 버전으로 바꿔 써도 됩니다 |
+| `appVersion` | `1.0.0`. 앱 요청의 `X-App-Version` 헤더 값. 실제 앱 버전으로 바꿔 써도 됩니다 |
 | `mrtRegionId` | 비어 있음. `09. MyRealTrip`의 숙박 지역 검색이 첫 결과로 자동으로 채웁니다 |
 | `mrtCheckIn` · `mrtCheckOut` | 숙소 조회 날짜. 체크인은 서울 기준 오늘 이후, 체크아웃은 체크인 이후. 항공 링크의 출국·귀국일로도 쓴다 |
 | `mrtProductUrl` | 비어 있음. 투어·티켓 검색이 첫 상품의 `productUrl`을 채우고, 상품 제휴 링크 생성이 그것을 `targetUrl`로 보낸다 |
 
-`refreshToken`은 서명만 맞으면 되는 게 아니라 **DB에 저장된 sha256 해시와 대조**됩니다
-(`RefreshTokenService.matches` — 로그아웃·회전된 옛 토큰을 막으려는 의도된 설계). 그래서 로그인을
-거치지 않고 만든 토큰은 서명이 맞아도 통하지 않습니다 — `tokenMode=mint`를 버린 이유이기도 합니다(3절).
+#### 인증 오류 확인
 
-> **주의 — 한 번 쓰면 회전됩니다.** `POST /api/auth/refresh`는 성공 시 새 토큰 쌍을 발급하고
-> 옛 토큰을 무효화합니다(사용자당 1개). 그 요청의 test 스크립트가 환경변수를 자동 갱신하므로
-> Postman 안에서는 이어지지만, **파일에 적힌 값은 그 순간부터 무효**입니다. 만료(2주)됐거나
-> 무효가 되면 `01. Auth`의 Google 로그인을 한 번 하면 다시 채워집니다.
-
-#### 401이 날 때 — 키 문제인지 계정 문제인지 한 번에 가른다
-
-로그인 방식에서 401이면 **Access Token 만료(1시간)가 가장 흔합니다** — 먼저
-`POST /api/auth/refresh`를 보내 갱신해 보세요. 그래도 401이면 남는 후보는 둘이고,
-**`sub`만 바꾼 토큰을 하나 더 보내면 즉시 갈립니다.**
-
-```bash
-# 지금 jwtSecret 으로, 존재하지 않는 임의 UUID 를 sub 로 하는 토큰을 만들어 호출
-SECRET='<jwtSecret>' python3 -c "
-import base64,hmac,hashlib,json,os,time,uuid
-b=lambda x: base64.urlsafe_b64encode(x).rstrip(b'=').decode()
-s=os.environ['SECRET'].encode(); n=int(time.time())
-si=b(json.dumps({'alg':'HS256'},separators=(',',':')).encode())+'.'+b(json.dumps(
-   {'sub':str(uuid.uuid4()),'type':'access','iat':n,'exp':n+600},separators=(',',':')).encode())
-print(si+'.'+b(hmac.new(s,si.encode(),hashlib.sha256).digest()))"
-```
-
-| 임의 UUID 토큰의 결과 | 진단 |
-| :--- | :--- |
-| **200** | 키는 정확하다. 문제는 **그 `userId` 계정**이다 — 거의 확실히 **탈퇴 처리된 계정**이다. 사용자별로 401을 내는 경로는 `JwtAuthenticationFilter`의 탈퇴자 차단뿐이다(API-USER-2). `03` 폴더 끝의 `DELETE /api/users/me`를 돌렸다면 이렇게 된다 |
-| **401** | `jwtSecret`이 서버의 `JWT_SECRET`과 다르다. 아래로 다시 받는다 |
-
-> **저장된 `refreshToken`의 서명으로는 키를 판정하지 마세요.** 그 토큰은 서버 키가 교체되기
-> **전에** 발급됐을 수 있어, 키가 정확해도 서명이 안 맞습니다. 실제로 이 착각으로 멀쩡한 키를
-> 의심한 적이 있습니다 — 판정은 위의 "지금 서명한 토큰"으로 하세요.
-
-탈퇴 계정이었다면 `userId`만 살아 있는 값으로 바꾸면 됩니다. `users` 행이 아예 없는 **새 UUID를
-써도 대부분 동작합니다** — 탈퇴자가 아니라 인증을 통과하고, `courses`·`user_preferences` 등이
-`users`에 FK를 걸지 않기 때문입니다. 다만 사용자 행을 직접 읽는 `PATCH /api/users/me/profile` ·
-`DELETE /api/users/me`는 404가 나고, 공유 미리보기의 `inviter`는 `null`로 나옵니다.
-
-#### 새로 받은 사람이 채우는 법 (커밋되지 않으므로 각자 1회)
-
-```bash
-kubectl -n app-dev get secret was-secrets -o jsonpath='{.data.JWT_SECRET}'       | base64 -d; echo  # jwtSecret
-kubectl -n app     get secret was-secrets -o jsonpath='{.data.INTERNAL_API_KEY}' | base64 -d; echo  # internalApiKey
-```
-
-`accessToken`·`refreshToken`·`userId`는 **로그인 한 번이면 자동으로 채워집니다**(아래 절차).
-`jwtSecret`은 진단용으로만 쓰므로 급하지 않습니다. Postman에 직접 입력할 땐 **`Current value` 칸에만** 넣으세요 —
-`Initial value`에 넣으면 export 시 파일에 박힙니다.
+- 보호 API가 401이면 해당 세션의 최신 Refresh Token을 사용해 한 번 갱신합니다. 성공하면 두 토큰을 함께 교체합니다.
+- 갱신도 401이면 만료·세션 종료·기존 토큰 재사용 여부를 확인하고 다시 로그인합니다. 서버는 세션별로 저장한 해시를 검증합니다. 본문의 `refreshToken`이 Bearer 헤더보다 우선합니다.
+- 구버전의 `sid` 없는 토큰, 비활성 계정이나 존재하지 않는 세션의 토큰은 사용할 수 없습니다.
 
 ### 토큰 — Postman에서 Google 로그인하기
 
-BE의 `POST /api/auth/google`은 **인가 코드(code)** 를 받습니다. 인가 코드는 브라우저 OAuth
-리다이렉트에서만 나오므로 브라우저를 한 번 거쳐야 하지만, 나머지는 요청이 알아서 합니다.
-
-**Send 두 번이면 끝납니다.**
-
-#### 1. 그냥 Send → Console에서 로그인 URL 복사
-
-`01. Auth / POST /api/auth/google`을 아무것도 채우지 않고 Send하면(400이 납니다, 정상)
-Postman Console(`⌘⌥C`)에 로그인 URL이 찍힙니다.
-
-```
-[1] 이 URL 을 브라우저(시크릿 창)에서 열고 로그인하세요.
-https://accounts.google.com/o/oauth2/v2/auth?client_id=...&redirect_uri=...&response_type=code&scope=openid%20email%20profile&prompt=consent
-```
-
-환경변수 `googleClientId` · `googleRedirectUri`로 조립되므로 **URL을 손으로 만들 필요가
-없습니다.** `Yeolo-Dev`에는 dev 서버가 실제로 쓰는 값이 채워져 있습니다.
-
-#### 2. 브라우저에서 로그인 → 주소창을 통째로 복사
-
-로그인·동의하면 주소창이 이렇게 바뀝니다. **페이지가 404로 보여도 상관없습니다.**
-
-```
-https://d2hs98q0chb81r.cloudfront.net/?code=4%2F0AVGzR1B...&scope=openid+email+profile
-```
-
-이 **주소창 전체를 그대로** `googleAuthCode` 환경변수에 붙여넣으세요. Pre-request 스크립트가
-`code`를 뽑아 URL 디코딩합니다 — 예전에 매번 걸리던 `%2F` → `/` 변환을 직접 할 필요가 없습니다.
-
-| 붙여넣어도 되는 형태 | |
-| :--- | :--- |
-| 주소창 전체 | `https://.../?code=4%2F0A...&scope=...` |
-| 인코딩된 코드 | `4%2F0A...` |
-| 날 코드 | `4/0A...` |
-
-#### 3. 다시 Send → 200
-
-성공하면 Test 스크립트가 `accessToken`·`refreshToken`·`userId`를 환경변수에 저장하고, 이후
-인증이 필요한 요청이 전부 열립니다.
+1. `platform`을 `web`으로 지정하고, 서버와 같은 `googleClientId` 및 Google과 BE에 모두 등록된 `googleRedirectUri`를 설정합니다. 로컬 예시는 `http://localhost:3000/api/session/google/callback`입니다.
+2. 직접 교환을 시험할 때는 테스트용 콜백에서만 1회용 코드를 받습니다. Next.js가 이미 교환한 코드는 재사용할 수 없습니다. 앱에서는 네이티브 SDK가 서버용 클라이언트로 받은 `serverAuthCode`를 사용합니다.
+3. `POST {{baseUrl}}/api/auth/google`에 `X-Client-Platform: {{platform}}`과 JSON 본문을 보냅니다.
 
 ```json
-{ "status": 200, "message": "로그인 성공", "data": { "user": {...}, "doOnboarding": true, "accessToken": "...", "refreshToken": "..." } }
+{"code":"{{googleAuthCode}}","redirectUri":"{{googleRedirectUri}}"}
 ```
 
-이후 순서는 4절과 같습니다 — `03` 폴더로 MBTI·사진 분석 동의를 넣고 `04`, `05`로 넘어갑니다.
-
-> **인가 코드는 1회용입니다.** Send를 두 번 누르면 두 번째는 반드시 실패하니 1단계부터 다시
-> 받으세요. Access Token(1시간)이 만료됐을 때는 로그인을 반복하는 대신 `01. Auth`의
-> `POST /api/auth/refresh`를 보내면 갱신됩니다(refreshToken 2주).
-
-#### 서버 설정이 바뀌었을 때
-
-`googleClientId`는 서버가 코드를 교환할 때 쓰는 값과 같아야 합니다. 아래로 확인해서 환경변수를
-맞추세요 — **한 줄로** 실행해야 합니다(`\` 뒤에 공백이 있으면 명령이 쪼개집니다).
-
-```bash
-kubectl -n app-dev get secret was-secrets -o go-template='{{.data.GOOGLE_CLIENT_ID | base64decode}}{{"\n"}}'
-```
-
-`googleRedirectUri`는 **Google Cloud Console의 승인된 리디렉션 URI에 등록된 값**이어야 합니다.
-FE가 쓰는 `https://d2hs98q0chb81r.cloudfront.net`은 이미 등록돼 있습니다. `scope`는
-`openid email profile`이면 충분합니다 — BE가 userinfo에서 읽는 값이 `sub`·`email`·`name`·`picture`
-뿐입니다(`GoogleUserInfo`).
-
-#### 실패할 때 — 400 "인가 코드가 유효하지 않습니다."
-
-이 메시지는 **두 군데**에서 나오고 응답만으로는 구분되지 않습니다.
-
-| 발생 지점 | 조건 | 서버 로그 |
-| :--- | :--- | :--- |
-| Bean Validation | `code`가 비었거나 공백 | 없음 |
-| `GoogleOAuthClient` | Google이 4xx로 거절(`invalid_grant` 등) | `Google token exchange rejected request: 400 ...` |
-
-```bash
-kubectl -n app-dev logs -l app=<was> --tail=300 | grep -i "Google token exchange"
-```
-
-로그가 없으면 Google까지 가지도 않은 것이므로 `googleAuthCode`가 비었는지부터 보세요. 로그가
-있다면 원인은 넷 중 하나입니다.
-
-| 원인 | 확인 |
-| :--- | :--- |
-| 코드를 이미 썼음 | **1회용입니다.** Send를 두 번 눌렀으면 두 번째는 무조건 실패 — 1단계부터 다시 |
-| 코드 만료 | 발급 후 수 분. 받자마자 보내세요 |
-| URL 디코딩 안 함 | `%2F`가 남아 있는지 확인 (2단계) |
-| `redirectUri` 불일치 | 1단계 URL의 `redirect_uri`와 Postman `googleRedirectUri`가 **문자 단위로** 같은지 |
-
-> dev의 `was-secrets`에는 `GOOGLE_REDIRECT_URI`가 **설정돼 있지 않습니다**(`GOOGLE_CLIENT_ID`와
-> `GOOGLE_CLIENT_SECRET`만 있음). 서버는 요청 본문의 `redirectUri`를 그대로 쓰고, 본문이 비면
-> 빈 문자열로 폴백합니다(`GoogleOAuthClient:44`). `redirectUri`가 `@NotBlank` 필수라 실제로 폴백에
-> 닿지는 않지만, **redirect_uri의 유일한 출처가 클라이언트**라는 뜻이므로 값을 정확히 보내야 합니다.
-
-`client_secret`이 틀린 경우는 400이 아니라 **401 "Google 인증에 실패했습니다."**로 나옵니다.
-
-> **iOS 앱에서 받은 코드는 쓸 수 없습니다.** Google 프로젝트에 웹 클라이언트와 iOS 클라이언트가
-> 따로 있는데, iOS 클라이언트는 client secret이 없어 서버 측 코드 교환 대상이 아닙니다. 반드시
-> 위 1단계의 웹 플로우로 받은 코드를 쓰세요.
+4. 200 응답의 `data.accessToken`, `data.refreshToken`, `data.user.userId`를 저장합니다. 400이면 플랫폼·등록 URI·코드의 만료 및 재사용 여부를 확인합니다.
 
 ### 대안 — FE에서 받은 accessToken 붙여넣기
 
@@ -558,7 +431,7 @@ python3 docs/postman/make-prod-collection.py   # 생성물은 로컬에만 남�
 | 변수 | 확인 |
 | :--- | :--- |
 | `googleClientId` | prod 값이 dev와 다르면 `PROD_OVERRIDES` 에 넣습니다 (확인 명령은 아래) |
-| `googleRedirectUri` | Google Cloud Console 의 **승인된 리디렉션 URI** 에 등록된 값이어야 합니다. 현재 값은 prod CloudFront 도메인인데, CloudFront 제거(Cloudflare 전환) 후에는 콘솔 등록값과 함께 바꿔야 합니다 |
+| `googleRedirectUri` | Google Cloud Console과 해당 플랫폼의 BE 허용 목록에 모두 등록한 주소를 사용합니다. |
 
 ```bash
 # prod / dev 의 GOOGLE_CLIENT_ID 비교 (한 줄씩 실행)
@@ -566,4 +439,4 @@ kubectl -n app     get secret was-secrets -o go-template='{{.data.GOOGLE_CLIENT_
 kubectl -n app-dev get secret was-secrets -o go-template='{{.data.GOOGLE_CLIENT_ID | base64decode}}{{"\n"}}'
 ```
 
-`internalApiKey` · `jwtSecret` 은 빈 값으로 커밋되며 prod 용은 `-n app` 에서 각자 채웁니다(8절).
+내부 API 테스트에 쓰는 `internalApiKey`는 8절을 참고하세요.

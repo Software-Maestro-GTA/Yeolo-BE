@@ -77,7 +77,7 @@ class UserLanguageServiceTest {
     @Test
     void 지원_코드로_변경하면_소문자로_정리해_저장하고_돌려준다() {
         User user = user();
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(user));
 
         assertThat(service("ko", "en").updateLanguage(userId, "EN")).isEqualTo("en");
         assertThat(user.getLanguage()).isEqualTo("en");
@@ -95,7 +95,7 @@ class UserLanguageServiceTest {
     @Test
     void 같은_값으로_반복_변경해도_결과는_같다() {
         User user = user();
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(user));
         UserLanguageService service = service("ko", "en");
 
         service.updateLanguage(userId, "en");
@@ -114,11 +114,24 @@ class UserLanguageServiceTest {
 
     @Test
     void 변경_대상_사용자가_없으면_404다() {
-        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service("ko").updateLanguage(userId, "ko"))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.USER_NOT_FOUND);
+    }
+
+    @Test
+    void 다른_기기에서_탈퇴가_확정된_계정은_변경하지_않는다() {
+        User user = user();
+        user.withdraw();
+        when(userRepository.findForUpdateById(userId)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> service("ko", "en").updateLanguage(userId, "en"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.UNAUTHORIZED);
+        assertThat(user.getLanguage()).isNull();
+        assertThat(user.isWithdrawn()).isTrue();
     }
 
     /** 표시명 언어(LocationLanguageResolver)는 "설정 안 함"과 "기본 언어를 고름"을 가려야 한다 — 전자는 빈 값. */

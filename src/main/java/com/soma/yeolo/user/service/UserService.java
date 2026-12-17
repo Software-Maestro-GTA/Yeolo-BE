@@ -1,5 +1,7 @@
 package com.soma.yeolo.user.service;
 
+import com.soma.yeolo.global.exception.BusinessException;
+import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.user.domain.UserDisplayProfile;
 import com.soma.yeolo.user.entity.User;
 import com.soma.yeolo.user.repository.UserRepository;
@@ -55,6 +57,9 @@ public class UserService implements UserDisplayProfileReader {
         if (found.isPresent()) {
             User user = found.get();
             if (!user.isWithdrawn()) {
+                if (!user.isActive()) {
+                    throw new BusinessException(ErrorCode.UNAUTHORIZED);
+                }
                 user.updateOnLogin(info.email(), info.displayName(), info.profileImageUrl());
                 return user;
             }

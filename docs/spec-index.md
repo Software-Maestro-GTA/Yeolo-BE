@@ -15,6 +15,7 @@
 | API-AUTH-2 | `API-AUTH-2.md` | `POST /api/auth/apple` — Apple OAuth 로그인 | #66 |
 | API-AUTH-3 | `API-AUTH-3.md` | `POST /api/auth/refresh` — 토큰 재발급 | #78 |
 | API-AUTH-4 | `API-AUTH-4.md` | `POST /api/auth/logout` — 로그아웃 | #26 |
+| API-AUTH-5 | [GTA](https://app.notion.com/p/4391d7341cda8160ad97ef3280fc0f75) | `POST /api/auth/logout-all` — 전체 기기 로그아웃 | P1 |
 | API-COURSE-1 | `API-COURSE-1.md` | `POST /api/courses` — 여행 코스 생성(SSE) | #6, #54 |
 | API-COURSE-2 | `API-COURSE-2.md` | `GET /api/courses/{courseId}` — 여행 코스 조회 | #1 |
 | API-COURSE-3 | `API-COURSE-3.md` | `GET /api/courses` — 여행 코스 목록 조회 | #1 |
@@ -43,6 +44,15 @@
 | API-USER-2 | `API-USER-2.md` | `DELETE /api/users/me` — 회원탈퇴 | #78 |
 | API-USER-3 | `API-USER-3.md` | `GET /api/users/me/language` — 내 언어 설정 조회 | #99 |
 | API-USER-4 | `API-USER-4.md` | `POST /api/users/me/language` — 내 언어 설정 변경 | #99 |
+
+## 2026-12-17 앱·웹 독립 세션 (API-AUTH-1~5, API-USER-2)
+
+고정 명세 이후 개정된 GTA의 [Google](https://app.notion.com/p/3911d7341cda8031852cc468840dad85)·[Apple](https://app.notion.com/p/c91d4b21118a40c29dca8c4090f88c29) 로그인, [토큰 재발급](https://app.notion.com/p/9f9c5d76f41e4b8f873708cc73fe9738), [현재 로그아웃](https://app.notion.com/p/3296a32f4fc348f1bbd1429b299fbdc4), [전체 로그아웃](https://app.notion.com/p/4391d7341cda8160ad97ef3280fc0f75), [회원탈퇴](https://app.notion.com/p/722e73f1778d4cb6950db02d5c36a973)를 적용한다.
+
+- `X-Client-Platform: {platform}`에 `ios`, `android`, `web` 중 하나를 보낸다. 누락·미지원 400은 두 로그인 API에서 검사한다. 나머지 요청은 검증된 JWT로 계정과 세션을 결정한다.
+- 재발급은 본문의 `refreshToken`을 우선하고 값이 없으면 Bearer를 사용한다. 회전은 세션별로 직렬화하고 같은 토큰 재사용은 401로 거절한다.
+- 기존 로그아웃의 선택 본문에 `refreshToken`이 있어도 Access Token의 세션만 종료한다. 전체 기기 로그아웃은 본문 없이 호출해도 되며 동일 계정의 모든 세션을 종료한다. 탈퇴 실패 시 계정과 세션 모두 롤백한다.
+- [전환 및 설정](../README.md#앱과-웹의-oauth-로그인)과 [세션 저장 및 검증](architecture.md#3-인증-oauth2--jwt)을 참고한다.
 
 ## 2026-12-17 국가별 목적지 검증 (API-LOC-1/2/3, API-COURSE-1)
 
@@ -109,17 +119,12 @@ SPEC `a816a75`("header app version 및 myrealtrip api 서버 분리 api 추가")
 MRT-3/4 의 `reviewScore`는 명세가 "string, number 또는 null — 현재 Client 타입 유지"라 공급자 값을 타입 그대로 넘긴다
 (`Object`, String 또는 Number 만). 모든 쿼리 파라미터는 문자열로 받아 `MyRealTripRequests`가 엄격히 해석한다(정수는
 소수·문자열 거부, 날짜는 `YYYY-MM-DD` 만). `imageUrl`·`totalCount` 미제공은 생략이 아니라 명시적 `null` 이다.
-**미해소 명세 모순 — 401 문구.** API-MRT-1~7 은 401 본문을 `"인증이 필요합니다."`로 적었는데, 보호 리소스 전체의 401 은
-`RestAuthenticationEntryPoint` 한 곳에서 `"인증이 필요하거나 토큰이 만료되었습니다."`로 나간다(다른 API 명세와 같은 문구).
-MRT 만 바꾸면 FE 가 엔드포인트별로 두 문구를 알아야 하므로 **일단 공통 문구를 유지**했고, 명세 쪽을 공통 문구로
-맞출지 MRT 전용 문구를 둘지는 명세 담당(사용자) 확인 대기다.
+MRT 보호 요청도 공통 인증 정책을 따른다.
+
 **선행 조건:** 파트너 API 는 등록된 공인 IP 에서만 호출을 받는다. BE 송신 IP(NAT) 등록은 인프라 담당이며
 미등록이면 파트너 401/403 → BE 502 로 드러난다.
 
-**2. FE→BE 전 API 의 공통 요청 헤더에 `X-App-Version: {appVersion}`이 추가됐다(#130).** 명세는 헤더의 존재만
-정하고 서버의 용도는 정하지 않았다. BE 는 **선택 헤더**로 받아 접근 로그(`RequestLoggingFilter`의 진입 줄
-`app=`)에만 남긴다 — 없다고 거절하면 구버전 앱·Postman 요청이 끊기고, 강제 업데이트 판정은 별도 요구사항이다.
-기존 24개 문서의 diff 는 이 헤더 한 줄뿐이며 요청·응답 필드 변경은 없다.
+**2. 앱 버전 헤더 도입(#130).** X-App-Version을 접근 로그에 기록한다.
 
 ## 2026-10-25 명세 개정 반영 (pin `5a3d421` → `0bd2d08`)
 

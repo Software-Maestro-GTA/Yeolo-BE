@@ -13,10 +13,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.soma.yeolo.global.config.SecurityConfig;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.share.dto.ShareAcceptResponse;
 import com.soma.yeolo.share.dto.ShareLinkCreateResponse;
 import com.soma.yeolo.share.dto.SharePreviewResponse;
@@ -56,7 +57,7 @@ class ShareLinkControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     // ===== API-SHARE-1 생성 =====
 
@@ -64,7 +65,9 @@ class ShareLinkControllerTest {
     void 공유_링크_생성은_명세_메시지와_필드로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         when(shareLinkService.createShareLink(userId, courseId)).thenReturn(
                 new ShareLinkCreateResponse("https://yeolo.vercel.app/invite/" + TOKEN, TOKEN,
                         Instant.parse("2026-08-17T00:00:00Z")));
@@ -93,7 +96,9 @@ class ShareLinkControllerTest {
     void 타인_코스의_공유_링크_생성은_403과_명세_메시지로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         when(shareLinkService.createShareLink(eq(userId), eq(courseId)))
                 .thenThrow(new BusinessException(ErrorCode.COURSE_SHARE_ACCESS_DENIED));
 
@@ -179,7 +184,9 @@ class ShareLinkControllerTest {
     void 수락_성공시_courseId와_명세_봉투로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         when(shareLinkService.accept(userId, TOKEN)).thenReturn(ShareAcceptResponse.of(courseId));
 
         mockMvc.perform(post("/api/share-links/{shareToken}/accept", TOKEN)
@@ -207,7 +214,9 @@ class ShareLinkControllerTest {
     @Test
     void 이미_수락했거나_자기_코스면_400과_명세_메시지로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         when(shareLinkService.accept(eq(userId), eq(TOKEN)))
                 .thenThrow(new BusinessException(ErrorCode.SHARE_LINK_NOT_ACCEPTABLE));
 

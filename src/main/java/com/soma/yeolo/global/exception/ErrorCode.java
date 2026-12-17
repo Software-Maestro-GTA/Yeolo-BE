@@ -15,13 +15,16 @@ public enum ErrorCode {
     JOB_KEY_CONFLICT(HttpStatus.CONFLICT, "같은 작업 ID에 다른 작업 종류 또는 요청 본문을 사용할 수 없습니다."),
     JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "재연결할 작업을 찾을 수 없습니다."),
 
+    INVALID_CLIENT_PLATFORM(HttpStatus.BAD_REQUEST, "X-Client-Platform은 ios, android, web 중 하나여야 합니다."),
+    INVALID_REDIRECT_URI(HttpStatus.BAD_REQUEST, "리다이렉트 URI가 유효하지 않습니다."),
+
     // Auth / Google OAuth (API-AUTH-1)
-    INVALID_GOOGLE_CODE(HttpStatus.BAD_REQUEST, "인가 코드가 유효하지 않습니다."),
+    INVALID_GOOGLE_CODE(HttpStatus.BAD_REQUEST, "유효하지 않은 Google OAuth 인가 코드입니다."),
     GOOGLE_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "Google 인증에 실패했습니다."),
     GOOGLE_AUTH_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Google 인증 처리 중 오류가 발생했습니다."),
 
     // Auth / Apple OAuth (API-AUTH-2)
-    INVALID_APPLE_CODE(HttpStatus.BAD_REQUEST, "인가 코드가 유효하지 않습니다."),
+    INVALID_APPLE_CODE(HttpStatus.BAD_REQUEST, "유효하지 않은 Apple OAuth 인가 코드입니다."),
     APPLE_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "Apple 인증에 실패했습니다."),
     APPLE_AUTH_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Apple 인증 처리 중 오류가 발생했습니다."),
 
@@ -29,7 +32,7 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Refresh Token이 유효하지 않거나 만료되었습니다."),
 
     // Auth / JWT (보호 리소스 공통)
-    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요하거나 토큰이 만료되었습니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
 
     // 사용자 선호 - MBTI (API-PREF-1 / FUN-8)
     INVALID_MBTI(HttpStatus.BAD_REQUEST, "MBTI 입력값을 확인해주세요."),

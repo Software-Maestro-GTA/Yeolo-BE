@@ -41,9 +41,9 @@ public class SecurityConfig {
                         // 이 재디스패치에는 인증이 없어 AuthorizationFilter가 Access Denied를 던진다.
                         // 최초 REQUEST 디스패치에서 이미 인가된 내부 재디스패치이므로 허용한다.
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
-                        // 로그아웃(API-AUTH-4)은 인증 필요 — 공개 인증 API보다 먼저 매칭한다.
-                        .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
-                        .requestMatchers("/api/auth/**").permitAll()
+                        // 로그인과 재발급만 공개한다. 로그아웃 두 경로는 활성 세션이 필요하다.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/google", "/api/auth/apple",
+                                "/api/auth/refresh").permitAll()
                         // 국가·도시 자동완성(API-LOC-1/2)은 명세상 "인증 필요: N"인 공개 기준 정보다.
                         // 사용자별로 달라지는 값이 없고, 로그인 전 화면에서도 지역을 훑어볼 수 있어야 한다.
                         //

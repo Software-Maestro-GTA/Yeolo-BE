@@ -1,38 +1,38 @@
 package com.soma.yeolo.auth.entity;
 
+import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.global.entity.BaseTimeEntity;
+import com.soma.yeolo.global.security.SessionIdentity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * Refresh Token 저장소. 평문이 아닌 해시를 저장한다. 사용자당 1개(회전 시 갱신).
- * (docs/architecture.md 3)
- */
+/** 로그인 한 건의 세션. 갱신 시에도 id와 플랫폼은 바뀌지 않는다. */
 @Getter
 @Entity
-@Table(name = "refresh_tokens", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_refresh_tokens_user_id", columnNames = "user_id")
+@Table(name = "refresh_tokens", indexes = {
+        @Index(name = "idx_refresh_tokens_user_id", columnList = "user_id"),
+        @Index(name = "idx_refresh_tokens_expires_at", columnList = "expires_at")
 })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RefreshToken extends BaseTimeEntity {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
 
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id", updatable = false, nullable = false)
     private UUID userId;
+
+    @Column(name = "platform", updatable = false, nullable = false, length = 16)
+    private String platform;
 
     @Column(name = "token_hash", nullable = false)
     private String tokenHash;
@@ -40,17 +40,13 @@ public class RefreshToken extends BaseTimeEntity {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
-    private RefreshToken(UUID userId, String tokenHash, Instant expiresAt) {
-        this.userId = userId;
-        this.tokenHash = tokenHash;
-        this.expiresAt = expiresAt;
+    public RefreshToken(SessionIdentity session, ClientPlatform platform, String tokenHash, Instant expiresAt) {
+        this.id = session.sessionId();
+        this.userId = session.userId();
+        this.platform = platform.value();
+        rotate(tokenHash, expiresAt);
     }
 
-    public static RefreshToken create(UUID userId, String tokenHash, Instant expiresAt) {
-        return new RefreshToken(userId, tokenHash, expiresAt);
-    }
-
-    /** 회전(rotation) 시 해시/만료 갱신. */
     public void rotate(String tokenHash, Instant expiresAt) {
         this.tokenHash = tokenHash;
         this.expiresAt = expiresAt;

@@ -17,11 +17,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByIdAndDeletedAtIsNullAndProfileImageCustomizedTrueAndProfileImageUrl(
             UUID id, String profileImageUrl);
 
+    // 로그인과 탈퇴가 겹쳐도 이전 사용자 정보로 탈퇴 처리를 덮어쓰지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findByProviderAndProviderUserId(Provider provider, String providerUserId);
-
-    /**
-     * 탈퇴 처리된 사용자인지 (API-USER-2). 인증 필터가 남은 Access Token을 걸러내는 데 쓴다.
-     * {@code deletedAt}은 탈퇴 시에만 채워지므로 이 값 하나로 판정한다.
-     */
-    boolean existsByIdAndDeletedAtIsNotNull(UUID id);
 }

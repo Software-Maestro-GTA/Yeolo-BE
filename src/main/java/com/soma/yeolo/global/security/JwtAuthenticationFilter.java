@@ -1,18 +1,17 @@
 package com.soma.yeolo.global.security;
 
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -30,33 +29,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtTokenProvider jwtTokenProvider;
-    private final WithdrawnUserChecker withdrawnUserChecker;
+    private final ActiveSessionChecker sessions;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = resolveToken(request);
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            try {
-                UUID userId = jwtTokenProvider.parseAccessTokenUserId(token);
-                // 탈퇴자는 토큰이 아직 안 만료됐어도 인증하지 않는다 — 탈퇴 시 Refresh만 지워서는
-                // Access 수명(기본 1시간)만큼 계속 API를 쓸 수 있는 창이 남는다. (API-USER-2)
-                if (withdrawnUserChecker.isWithdrawn(userId)) {
-                    log.debug("Withdrawn user rejected: {}", userId);
-                    filterChain.doFilter(request, response);
-                    return;
-                }
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(userId, null, List.of());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SessionIdentity session = parseAccessToken(token);
+            if (session != null && sessions.isActive(session)) {
+                // 기존 컨트롤러의 @AuthenticationPrincipal UUID 계약은 그대로 유지한다.
+                var authentication = new UsernamePasswordAuthenticationToken(session.userId(), null, List.of());
+                authentication.setDetails(session);
                 SecurityContextHolder.getContext().setAuthentication(authentication);
-            } catch (Exception e) {
-                // 서명/만료/형식 오류, 그리고 Access 아닌 토큰(Refresh 등) → 미인증 상태로 진행.
-                // 인가 실패는 EntryPoint가 401로 응답.
-                log.debug("Invalid JWT: {}", e.getMessage());
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private SessionIdentity parseAccessToken(String token) {
+        try {
+            return jwtTokenProvider.parseAccessToken(token);
+        } catch (JwtException | IllegalArgumentException e) {
+            // 인증 실패는 SecurityFilterChain이 처리한다. 토큰이나 클레임은 로그에 남기지 않는다.
+            log.debug("Invalid access token");
+            return null;
+        }
     }
 
     private String resolveToken(HttpServletRequest request) {

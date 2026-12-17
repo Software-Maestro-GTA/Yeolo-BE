@@ -15,11 +15,26 @@ spring.datasource.url=jdbc:postgresql://localhost:5432/yeolo
 spring.datasource.username=postgres
 spring.datasource.password=
 
-# ===== Google OAuth (API-FB-1) =====
+# ===== Google OAuth (API-AUTH-1) =====
 # https://console.cloud.google.com → OAuth 2.0 클라이언트 ID에서 발급
 google.oauth.client-id=
 google.oauth.client-secret=
-google.oauth.redirect-uri=http://localhost:8080/login/oauth2/code/google
+# 앱은 EXPO_PUBLIC_REDIRECT_URI와 일치하는 값을 사용한다. 여러 URI는 쉼표로 구분한다.
+google.oauth.redirect-uris.ios=
+google.oauth.redirect-uris.android=
+google.oauth.redirect-uris.web=http://localhost:3000/api/session/google/callback
+
+# ===== Apple Sign In (API-AUTH-2) =====
+# 앱은 App ID, 웹은 연결된 Services ID 및 등록한 HTTPS 콜백을 사용한다.
+apple.oauth.client-id=
+apple.oauth.services-id=
+apple.oauth.team-id=
+apple.oauth.key-id=
+apple.oauth.private-key=
+apple.oauth.redirect-uris.ios=
+apple.oauth.redirect-uris.android=
+# 예: https://example.com/api/session/apple/callback
+apple.oauth.redirect-uris.web=
 
 # ===== JWT =====
 # HS256 서명용. 최소 32바이트(32자) 이상의 임의 문자열.

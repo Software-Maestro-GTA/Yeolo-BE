@@ -17,7 +17,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -27,7 +26,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /** 작업은 POST 최초 등록자가 한 번 실행하고 각 연결은 독립적으로 구독한다. */
 @Slf4j
 @Service
-@EnableScheduling
 @RequiredArgsConstructor
 public class JobStreams {
     private final JobStore store;
