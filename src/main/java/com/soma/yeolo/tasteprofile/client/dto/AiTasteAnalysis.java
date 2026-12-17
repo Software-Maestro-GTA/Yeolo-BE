@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  *
  * @param tasteProfile 8개 영역의 취향 지표. 코스 생성(API-AI-2)에 그대로 실린다. 필수
  * @param summary      2026-10 개정으로 추가된 요약(intro·hashtags·types·recommendCity). 취향 조회
- *                     (API-PREF-4)의 응답 본문이다. 개정 전 AI 는 주지 않으므로 null 일 수 있다
+ *                     (API-PREF-4)의 응답 본문으로, 신규 분석 결과에는 필수다.
  */
 public record AiTasteAnalysis(JsonNode tasteProfile, JsonNode summary) {
 }

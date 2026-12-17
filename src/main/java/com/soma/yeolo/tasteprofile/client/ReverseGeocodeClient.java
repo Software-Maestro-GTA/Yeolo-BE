@@ -2,13 +2,14 @@ package com.soma.yeolo.tasteprofile.client;
 
 import com.soma.yeolo.tasteprofile.domain.GeoLocation;
 
-/**
- * 좌표 → 위치 정보(Reverse Geocode) 변환 포트. (DOM-5 §2 Server 단계)
- *
- * <p>외부 지오코딩 제공자(추후 Google Maps API) 연동부를 격리하기 위한 인터페이스이며,
- * 구현체 교체만으로 실 provider를 붙일 수 있도록 한다. (docs/architecture.md §5)
- */
+/** 사진 좌표를 API-AI-1의 위치 정보로 변환하는 역지오코딩 포트. */
 public interface ReverseGeocodeClient {
+
+    /** 지연·재시도가 있는 어댑터는 매 전송 직전에 검증하도록 이 메서드를 재정의한다. */
+    default GeoLocation reverseGeocode(double latitude, double longitude, Runnable beforeLookup) {
+        beforeLookup.run();
+        return reverseGeocode(latitude, longitude);
+    }
 
     /**
      * 위경도 좌표를 국가·도시·지역·장소 정보로 변환한다.

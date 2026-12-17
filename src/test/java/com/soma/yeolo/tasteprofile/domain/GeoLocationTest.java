@@ -6,6 +6,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class GeoLocationTest {
 
@@ -44,6 +45,12 @@ class GeoLocationTest {
         GeoLocation location = location("대한민국", "   ", "서울특별시", "공덕동", "프릳츠 도화");
 
         assertThat(location.isAnalyzable()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"미상", "  Unknown Place  ", "알 수 없음", "N/A"})
+    void AI에서_제외하는_미상_주소는_유효_건수에_넣지_않는다(String address) {
+        assertThat(location("대한민국", "마포구", "서울특별시", "공덕동", address).isAnalyzable()).isFalse();
     }
 
     @Test

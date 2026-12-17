@@ -91,13 +91,14 @@ class TasteProfileControllerTest {
                 .andExpect(jsonPath("$.data").value(Matchers.nullValue()));
 
         // 분석 파이프라인 자체가 시작되지 않아야 한다 (REQ-8: 동의 없으면 분석을 진행하지 않는다).
-        verify(behaviorTasteProfileService, never()).analyzeAndStream(any(), any(), any());
+        verify(behaviorTasteProfileService, never()).analyze(any(), any());
     }
 
     @Test
     void 동의한_사용자는_분석_스트림을_시작한다() throws Exception {
         authenticate();
-        // 동의한 경우 requireAgreed는 아무것도 하지 않는다(mock 기본 동작과 동일).
+        when(behaviorTasteProfileService.analyze(any(), any())).thenReturn(
+                progress -> () -> com.soma.yeolo.global.response.ApiResponse.success("완료", "ok"));
 
         mockMvc.perform(post("/api/users/me/taste-profile/analysis")
                         .header("Authorization", "Bearer valid-token")
@@ -109,6 +110,6 @@ class TasteProfileControllerTest {
                 .andExpect(header().string("Cache-Control", Matchers.containsString("no-transform")))
                 .andExpect(header().string("X-Accel-Buffering", "no"));
 
-        verify(behaviorTasteProfileService).analyzeAndStream(any(), any(), any());
+        verify(behaviorTasteProfileService).analyze(any(), any());
     }
 }
