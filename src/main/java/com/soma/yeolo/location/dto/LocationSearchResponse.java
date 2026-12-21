@@ -8,7 +8,14 @@ import java.util.List;
  */
 public record LocationSearchResponse(List<CountryResult> results) {
 
+    public LocationSearchResponse {
+        results = List.copyOf(results);
+    }
+
     public record CountryResult(String countryName, List<City> cities) {
+        public CountryResult {
+            cities = List.copyOf(cities);
+        }
     }
 
     public record City(String cityName) {
