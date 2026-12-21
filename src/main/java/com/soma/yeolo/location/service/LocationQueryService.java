@@ -2,6 +2,7 @@ package com.soma.yeolo.location.service;
 
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.location.config.LocationCacheConfig;
 import com.soma.yeolo.location.domain.LikePatterns;
 import com.soma.yeolo.location.domain.LocationLanguage;
 import com.soma.yeolo.location.domain.SearchKeys;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -78,6 +80,7 @@ public class LocationQueryService implements DestinationReader {
     }
 
     /** 서비스가 지원하는 국가 전체, 표시명 오름차순 (API-LOC-1). */
+    @Cacheable(cacheNames = LocationCacheConfig.COUNTRIES, sync = true)
     public CountryListResponse listCountries(LocationLanguage language) {
         return CountryListResponse.from(countryRepository.findAll(byName(language)), language);
     }
@@ -86,6 +89,7 @@ public class LocationQueryService implements DestinationReader {
      * 국가명으로 지정한 국가의 도시 전체, 표시명 오름차순 (API-LOC-2). 국가명이 비면 400, 없는 국가면
      * 404, 국가는 있는데 등록 도시가 없으면 200과 빈 배열이다(명세). 국가명은 어느 언어로 줘도 된다.
      */
+    @Cacheable(cacheNames = LocationCacheConfig.CITIES, keyGenerator = "locationKey", sync = true)
     public CityListResponse listCities(String countryName, LocationLanguage language) {
         String key = normalizeOrThrow(countryName, ErrorCode.INVALID_COUNTRY_NAME);
         CountryEntity country = countryRepository.findByAnySearchName(key)
@@ -109,6 +113,7 @@ public class LocationQueryService implements DestinationReader {
      * <p>질의 수는 키워드와 무관하게 최대 5회다(완전 일치, 국가 접두어, 도시 접두어, 국가 정렬 조회,
      * 전체 도시 일괄 조회). 국가마다 도시를 따로 묻지 않는다.
      */
+    @Cacheable(cacheNames = LocationCacheConfig.SEARCH, keyGenerator = "locationKey", sync = true)
     public LocationSearchResponse search(String keyword, LocationLanguage language) {
         String key = normalizeOrThrow(keyword, ErrorCode.INVALID_SEARCH_KEYWORD);
         Sort byName = byName(language);

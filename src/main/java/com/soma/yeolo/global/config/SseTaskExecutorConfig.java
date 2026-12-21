@@ -17,7 +17,8 @@ public class SseTaskExecutorConfig {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         // 가상 스레드를 interrupt하면 대기 중인 java.net 소켓도 닫힌다. 동시 실행 한도는 유지한다.
         executor.setVirtualThreads(true);
-        executor.setCorePoolSize(4);
+        // 대기열이 찰 때까지는 core만 실행된다. 평시 병렬도를 높이되 최대 16개 실행·64개 대기를 유지한다.
+        executor.setCorePoolSize(8);
         executor.setMaxPoolSize(16);
         executor.setQueueCapacity(64);
         executor.setThreadNamePrefix("sse-job-");
