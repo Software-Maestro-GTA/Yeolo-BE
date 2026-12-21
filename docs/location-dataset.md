@@ -1,7 +1,7 @@
 # 국가·도시 기준 데이터셋 (API-LOC-1 / API-LOC-2 / API-LOC-3)
 
 국가·도시 목록과 검색, 추천 도시 사진, 현지 통화 기호의 원천이다. **파일이 근거이고 DB는 파생물**이다 —
-저장소에 커밋된 TSV를 앱이 기동 시 `countries`/`cities`/`city_images` 테이블로 적재한다.
+저장소에 커밋된 TSV를 앱이 기동할 때 국가·도시·사진 테이블에 적재한다.
 
 > 2026-10 명세 개정(#97)으로 자동완성(부분 일치·초성·limit)은 폐기됐다. 남은 조회는 전체 목록 두 개와
 > 접두어 검색 하나, 그리고 추천 도시 사진 조회다. `search_chosung` 컬럼은 조회에 쓰지 않지만 dev 의
@@ -14,7 +14,7 @@
 
 | 항목 | 출처 |
 | :--- | :--- |
-| 서비스 국가 범위 | [UN 회원국 193개국](https://www.un.org/en/about-us/member-states)과 [비회원 옵서버](https://www.un.org/en/about-us/non-member-states) 교황청(VA, 바티칸 시국)·팔레스타인(PS) |
+| 서비스 국가 범위 | [UN 회원국 193개국](https://www.un.org/en/about-us/member-states)과 [비회원 옵서버](https://www.un.org/en/about-us/non-member-states) 교황청(VA)·팔레스타인(PS), 여행 지역 8곳(TW, HK, MO, GU, MP, PR, PF, NC) |
 | 국가 한국어명·영문명 | [CLDR](https://github.com/unicode-org/cldr-json) `cldr-localenames-full/main/{ko,en}/territories.json` 및 수동 보정 |
 | 국가 통화 코드·기호 | CLDR `cldr-core/supplemental/currencyData.json`(영토→통화) + `cldr-numbers-full/main/ko/currencies.json`(기호, 좁은 기호 우선: ¥·$·฿) |
 | 국가 수도 | GeoNames `cities5000` 의 feature code `PPLC` (여럿이면 인구 최다) |
@@ -63,8 +63,27 @@ scripts/
    암마인·오데르, 푸저우 福州·抚州, Sendai 仙台·川内). 명세에 `cityId`가 없어 FE 는 이름만 보내므로 둘을
    구분할 길이 없다 — 어느 언어로 목록을 보든 마찬가지다.
 
-2026-12-17 기준 **195개국, 6,227개 도시**다. `cities.tsv`는 국가 코드별로 묶고
+2026-12-21 기준 **203개 국가·지역, 6,261개 여행지**다. `cities.tsv`는 국가 코드별로 묶고
 같은 국가 안에서 인구 내림차순, 도시 ID 순으로 정렬한다. API는 기존처럼 표시명 오름차순으로 반환한다.
+
+대만·홍콩·마카오·괌·북마리아나 제도·푸에르토리코·프랑스령 폴리네시아·뉴칼레도니아를 별도 여행 지역으로 제공한다.
+`cities5000`에 없는 [발리](https://www.geonames.org/1650534), 보라카이, 유후인,
+[보라보라](https://www.geonames.org/10295377/bora-bora.html)는 생성기의 `EXTRA_DESTINATIONS`에서 GeoNames ID와 소속을 관리한다.
+섬을 인접 도시로 치환하지 않는다. 데이터셋에서 인구를 알 수 없으면 정렬에 0을 쓴다.
+
+### 정식명 검색과 추천 검증
+
+- 도시 목록 조회(API-LOC-2)는 등록된 한국어·영어 국가명을 정규화해 완전 일치로 찾는다.
+- 검색(API-LOC-3)은 국가명과 완전히 일치하면 해당 국가의 도시 전체를 반환한다.
+  그 외에는 한국어·영어 국가명과 도시명에 접두어 검색을 적용한다.
+- 추천은 같은 국가 안에서 등록된 정식명과 완전히 일치해야 한다. 예를 들어
+  `Taiwan / Taipei`는 `대만 / 타이베이`로 저장하고, `중국 / 타이베이`는 소속이 달라 거절한다.
+- AI가 추천 조합을 검사한다. BE는 취향 분석 저장 시 한국어 정식명을 저장하고 기존 프로필을 읽을 때도
+  현재 DB에서 다시 확인해 목록과 같은 표시 언어로 이름을 반환한다. 추천 조합이 유효하지 않으면
+  등록된 서울과 일반 추천 이유로 대체한다. 서울도 미등록이면 기존 빈 추천 객체 형식을 유지한다.
+- 국가·도시 목록을 수정할 때 해당 TSV의 `#version`을 올린다. BE 저장소 옆의 Yeolo-AI에서
+  `python3 scripts/sync_destinations.py`로 두 파일을 복사하고 `--check`로 비교한다.
+  두 서비스에 변경을 함께 반영하고 BE 적재 결과를 확인한 뒤 AI를 배포한다.
 
 ### 코스 생성 시 검증
 
@@ -138,7 +157,7 @@ python3 scripts/build-location-dataset.py --reuse-city-names  # 기존 도시 �
 python3 scripts/build-location-dataset.py --countries-only    # 국가만 (통화·수도 갱신, 200MB 다운로드 없음)
 python3 scripts/build-location-dataset.py --min-population 100000   # 인구 하한 변경
 python3 scripts/build-location-dataset.py --no-wikidata       # Wikidata 없이 (GeoNames·덮어쓰기만)
-python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2   # 동일 날짜에 다시 갱신하는 경우
+python3 scripts/build-location-dataset.py --version travel-geonames-20261221-v2   # 동일 날짜에 다시 갱신하는 경우
 ```
 
 - 이번 목록은 `--reuse-city-names`로 만들었다. 기존 번역이나 수동 보정이 없는 새 도시를 더하려면 일반 모드로 갱신한다.
@@ -197,7 +216,7 @@ python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2  
 ## 적재 동작
 
 - `LocationSeedLoader`가 `ApplicationRunner`로 돈다 → **readiness 이전에 끝난다.**
-- 평시 부팅은 **각 파일의 `#version` 헤더 한 줄 + 상태 조회 두 번**으로 끝난다. 전체 파싱은 실제로
+- 평시 부팅은 **각 파일의 `#version` 헤더 한 줄 + 데이터셋별 상태 조회**으로 끝난다. 전체 파싱은 실제로
   재적재가 필요할 때만 한다.
 - 버전이 같으면 건너뛴다. 다르면 해당 테이블을 **한 트랜잭션 안에서** 통째로 교체한다
   (롤링 배포 중 다른 파드에 중간 상태가 보이지 않는다).
@@ -207,7 +226,7 @@ python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2  
   데이터는 이미 올바르므로 WARN으로만 남긴다(ERROR 헛경보 방지).
 - 적재 실패는 ERROR 로그만 남기고 **기동을 막지 않는다** — 지역 API 만 비고 나머지 기능은 정상이다.
 - `location.seed.enabled=false`로 끌 수 있다(테스트 기본값).
-- 도시 사진(`city_images`)은 버전이 바뀐 경우에만 교체하며, 도시 데이터셋에 없는 도시의 사진은 버린다.
+- 도시 사진(`city_images`)은 버전이 바뀌거나 도시가 갱신되면 다시 적재한다. 도시 데이터셋에 없는 도시의 사진은 버린다.
 - prod는 `ddl-auto=validate`라 테이블·컬럼이 먼저 있어야 한다 —
   `docs/ddl/{countries,cities,city_images,location_seed_state}.sql`. 영문 표시명 컬럼(`name_en`·
   `search_name_en`)은 NOT NULL 없이 추가한다(기존 행이 있는 dev 에서 `ddl-auto=update`가 NOT NULL 컬럼
@@ -225,7 +244,7 @@ python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2  
 - **한국어명이 없는 도시는 데이터셋에 없다.** 일반 모드의 `missing-ko.tsv`에서 보이는 여행지는 덮어쓰기로 살린다.
 - **인구 5만 미만 소도시**는 수도와 수동 보정 목록에 있는 곳을 포함한다. 인터라켄은 소도시 원본
   `cities5000`과 수동 보정을 함께 사용한다. 원본에 없는 도시는 이름만 적어도 추가되지 않는다.
-- **검색은 접두어 일치다**(명세). "쿄"로 도쿄를 찾을 수 없고, 초성 검색도 없다.
+- **국가명의 완전 일치 외에는 접두어로 검색한다.** "쿄"로 도쿄를 찾을 수 없고, 초성 검색도 없다.
 - **국가별 전체 목록은 페이지네이션이 없다**(명세). 이 버전에서 가장 긴 목록은 인도 696개다.
 - 한 나라 안 동명 도시는 하나만 남아, 인구가 적은 쪽(프랑크푸르트안데어오데르)은 고를 수 없다.
 - 코스에 저장된 목적지 이름은 입력 당시 언어·표기 그대로다. 사용자가 언어를 바꿔도 옛 코스의 목적지는
