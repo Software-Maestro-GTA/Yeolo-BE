@@ -94,7 +94,7 @@ class LocationSeedLoaderTest {
     void 커밋된_데이터셋이_그대로_적재된다() {
         loader.run(null);
 
-        assertThat(countryRepository.count()).isEqualTo(195);
+        assertThat(countryRepository.count()).isEqualTo(203);
         assertThat(cityRepository.count()).isEqualTo(citiesFile().rows().size()).isGreaterThan(5_000);
     }
 
@@ -113,7 +113,7 @@ class LocationSeedLoaderTest {
         assertThat(service.findDestination("Vatican City", "Vatican City")).isPresent();
         assertThat(service.findDestination("일본", "서울")).isEmpty();
         assertThat(service.findDestination("일본", "도쿄역")).isEmpty();
-        assertThat(service.findDestination("대만", "타이베이")).isEmpty();
+        assertThat(service.findDestination("대만", "타이베이")).isPresent();
         assertThat(service.findDestination("중국", "타이베이")).isEmpty();
     }
 
@@ -256,7 +256,7 @@ class LocationSeedLoaderTest {
 
         loader.run(null);
 
-        assertThat(countryRepository.count()).isEqualTo(195);
+        assertThat(countryRepository.count()).isEqualTo(203);
         Long stale = jdbc.queryForObject(
                 "select count(*) from cities where country_name_ko = ?", Long.class, "낡은국가명");
         assertThat(stale).isZero();

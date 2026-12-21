@@ -1,4 +1,4 @@
-#version	un195-geonames-20261217
+#version	travel-geonames-20261221-v1
 # cityId	nameKo	nameEn	countryId	population
 3041563	안도라라베야	Andorra la Vella	AD	20430
 292223	두바이	Dubai	AE	3790000
@@ -1967,8 +1967,12 @@
 3598119	코반	Cobán	GT	212047
 3590979	케트살테낭고	Quetzaltenango	GT	180706
 3595416	우에우에테낭고	Huehuetenango	GT	79426
+4043909	데데도	Dededo	GU	44943
+4038659	타무닝	Tamuning	GU	19685
+4044012	하갓냐	Hagåtña	GU	1051
 2374775	비사우	Bissau	GW	439704
 3378644	조지타운	Georgetown	GY	235017
+1819729	홍콩	Hong Kong	HK	7396076
 3600949	테구시갈파	Tegucigalpa	HN	850848
 3601782	산페드로술라	San Pedro Sula	HN	801259
 3186886	자그레브	Zagreb	HR	663592
@@ -2085,6 +2089,8 @@
 1633308	파가르알람	Pagar Alam	ID	70386
 1624827	탄중슬로르	Tanjung Selor	ID	67837
 1626185	숨바와 바르탓	Sumbawa Besar	ID	62753
+1639002	쿠타	Kuta	ID	30012
+1650534	발리	Bali	ID	0
 2964574	더블린	Dublin	IE	1024027
 2965140	코크	Cork	IE	224004
 2962943	리머릭	Limerick	IE	102287
@@ -3390,6 +3396,9 @@
 1861416	이시가키	Ishigaki	JP	47637
 2130306	후라노	Furano	JP	21131
 2129365	굿찬	Kutchan	JP	15816
+1863357	하코네	Hakone	JP	11293
+2130531	비에이	Biei	JP	10374
+8604580	유후인	Yufuin	JP	0
 184745	나이로비	Nairobi	KE	4397073
 195272	카카메가	Kakamega	KE	1867579
 186301	몸바사	Mombasa	KE	1208333
@@ -3747,6 +3756,8 @@
 2028462	울란바토르	Ulaanbaatar	MN	844818
 2031405	에르데네트	Erdenet	MN	97814
 2031964	다르항	Darkhan	MN	83883
+1821274	마카오	Macau	MO	649335
+7828758	사이판	Saipan	MP	48220
 2377450	누악쇼트	Nouakchott	MR	1184530
 2377457	누아디부	Nouadhibou	MR	146048
 2378538	키파	Kiffa	MR	62051
@@ -3921,6 +3932,7 @@
 3353383	룬두	Rundu	NA	75180
 3359638	월비스베이	Walvis Bay	NA	73598
 3352844	스바코프문트	Swakopmund	NA	53009
+2139521	누메아	Nouméa	NC	93060
 2440485	니아메	Niamey	NE	1323691
 2441291	마라디	Maradi	NE	361702
 2437798	잔데르	Zinder	NE	318874
@@ -4124,6 +4136,8 @@
 3944797	세로데파스코	Cerro de Pasco	PE	58899
 3940002	우아초	Huacho	PE	54545
 3694564	모요밤바	Moyobamba	PE	50073
+4033936	파페에테	Papeete	PF	26357
+10295377	보라보라	Bora Bora	PF	10605
 2088122	포트모르즈비	Port Moresby	PG	283733
 2092740	라에	Lae	PG	76255
 1692192	케손시티	Quezon City	PH	3084270
@@ -4269,6 +4283,7 @@
 1686123	시오콘	Siocon	PH	51239
 1722731	부나완	Bunawan	PH	50999
 1681149	투보드	Tubod	PH	50395
+7302402	보라카이	Boracay	PH	2300
 1172451	라호르	Lahore	PK	13004135
 1174872	카라치	Karachi	PK	11624219
 1168197	페샤와르	Peshawar	PK	4758762
@@ -4436,6 +4451,9 @@
 753142	졸리보르즈	Żoliborz	PL	50934
 766555	레기오노보	Legionowo	PL	50786
 757033	타르노브제크	Tarnobrzeg	PL	50459
+4568127	산후안	San Juan	PR	418140
+4562831	바야몬	Bayamón	PR	203499
+4566880	폰세	Ponce	PR	137491
 281133	가자	Gaza	PS	410000
 281124	칸유니스	Khan Yunis	PS	173183
 281129	자발리아	Jabalia	PS	168568
@@ -5172,6 +5190,22 @@
 3573738	샌퍼넌도	San Fernando	TT	55419
 3573890	포트 오브 스페인	Port of Spain	TT	49031
 2110394	푸나푸티	Funafuti	TV	6320
+1668341	타이베이	Taipei	TW	7871900
+12908892	신베이	New Taipei City	TW	4004367
+1668399	타이중	Taichung	TW	2850285
+1673820	가오슝	Kaohsiung	TW	2737660
+1668355	타이난	Tainan	TW	1856642
+6696918	타오위안	Taoyuan	TW	475798
+1675151	신주	Hsinchu	TW	453536
+1678228	지룽	Keelung	TW	362487
+1678836	자이	Chiayi	TW	263188
+1679136	장화	Changhua	TW	226564
+1671566	난터우	Nantou	TW	105682
+1668295	타이둥	Taitung	TW	103260
+1674504	화롄	Hualien	TW	99458
+1674199	이란시	Yilan	TW	94188
+1671971	먀오리	Miaoli	TW	86327
+1672228	마궁	Magong	TW	63745
 160263	다르에스살람	Dar es Salaam	TZ	5383728
 152224	므완자	Mwanza	TZ	1104521
 160196	도도마	Dodoma	TZ	765179

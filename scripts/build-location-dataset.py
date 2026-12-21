@@ -7,7 +7,7 @@
 출처
   - 국가 표시명   : CLDR (unicode-org/cldr-json, ko·en/territories.json)
   - 국가 통화     : CLDR supplemental/currencyData.json (영토→통화) + ko/currencies.json (기호)
-  - 국가 범위     : 유엔 회원국 193개국과 비회원 옵서버 2개국(교황청·팔레스타인)
+  - 국가 범위     : 유엔 회원국 193개국과 비회원 옵서버 2개국(교황청·팔레스타인), 추가 여행 지역 8곳
   - 국가 수도     : GeoNames cities5000 의 feature code PPLC (여럿이면 인구 최다)
   - 도시 목록     : GeoNames cities5000 중 아래 §선정 규칙을 통과한 것
   - 도시 한국어명 : 덮어쓰기 파일 > GeoNames alternateNamesV2 (isolanguage=ko) > Wikidata ko 라벨
@@ -110,7 +110,17 @@ QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ
 TD TG TH TJ TL TM TN TO TR TT TV TZ UA UG US UY UZ
 VC VE VN VU WS YE ZA ZM ZW
 """.split())
-DESTINATION_COUNTRIES = UN_MEMBERS | {"PS", "VA"}
+ADDITIONAL_REGIONS = frozenset({"TW", "HK", "MO", "GU", "MP", "PR", "PF", "NC"})
+DESTINATION_COUNTRIES = UN_MEMBERS | {"PS", "VA"} | ADDITIONAL_REGIONS
+
+# cities5000에 없는 여행 단위. GeoNames 지명 및 해당 국가 덤프의 식별자를 사용한다.
+# 섬 인구가 없으면 정렬용 값 0을 쓴다. 관문 도시로 대체하면 코스 목적지가 달라진다.
+EXTRA_DESTINATIONS = [
+    ("1650534", "Bali", "Bali", "ISL", "ID", 0),
+    ("7302402", "Boracay Island", "Boracay Island", "ISL", "PH", 2300),
+    ("8604580", "Yufuin", "Yufuin", "PPL", "JP", 0),
+    ("10295377", "Bora-Bora", "Bora-Bora", "ADM2", "PF", 10605),
+]
 
 # 붙여 쓴 "시"·"현"을 떼는 나라. 다른 나라의 "…시"는 지명의 일부일 가능성이 높다(마라케시·트빌리시).
 CJK_SUFFIX_COUNTRIES = {"KR", "KP", "JP", "CN", "TW", "HK", "MO"}
@@ -201,6 +211,12 @@ def read_geonames_cities(work_dir):
             if cols[8] == "FR" and re.match(r"Paris \d{1,2}\b", cols[1]):
                 continue
             rows.append((cols[0], cols[1], cols[2], cols[7], cols[8], int(cols[14] or 0)))
+    owners = {r[0]: r[4] for r in rows}
+    for place in EXTRA_DESTINATIONS:
+        if place[0] not in owners:
+            rows.append(place)
+        elif owners[place[0]] != place[4]:
+            sys.exit(f"추가 여행지 국가 불일치: {place[0]}")
     return rows
 
 
@@ -460,7 +476,7 @@ def check_unique_country_names(countries_rows):
 def check_destinations(countries, cities, geonames):
     """표시명만으로 국가와 도시가 하나로 결정되는지, 소속이 원본과 같은지 검사한다."""
     if len(UN_MEMBERS) != 193 or {row[0] for row in countries} != DESTINATION_COUNTRIES:
-        sys.exit("오류: 서비스 국가 목록이 유엔 회원국 193개국과 옵서버 2개국에 맞지 않는다")
+        sys.exit("오류: 서비스 국가 목록이 회원국·옵서버와 추가 여행 지역 목록에 맞지 않는다")
     source = {row[0]: row[4] for row in geonames}
     country_keys = {normalized_search_key(name): row[0] for row in countries for name in row[1:3]}
     owners, keys = {}, set()
@@ -524,7 +540,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", default=None,
-                        help="데이터셋 버전 문자열 (기본: un195-geonames-YYYYMMDD)")
+                        help="데이터셋 버전 문자열 (기본: travel-geonames-YYYYMMDD)")
     parser.add_argument("--work-dir", default=os.path.join(REPO_ROOT, "build", "location-dataset"),
                         help="원본 파일 캐시 디렉터리")
     mode = parser.add_mutually_exclusive_group()
@@ -539,7 +555,7 @@ def main():
     parser.add_argument("--overrides", default=DEFAULT_OVERRIDES, help="표시명 덮어쓰기 TSV")
     args = parser.parse_args()
 
-    version = args.version or "un195-geonames-" + datetime.date.today().strftime("%Y%m%d")
+    version = args.version or "travel-geonames-" + datetime.date.today().strftime("%Y%m%d")
 
     print("1/5 국가 표시명 (CLDR ko·en)")
     country_names = {lang: load_country_names(args.work_dir, lang) for lang in LANGS}
