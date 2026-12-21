@@ -4,7 +4,7 @@
 출처
   - 사진        : Pixabay API (https://pixabay.com/api/docs/) — Content License 는 저작자 표시가
                   필요 없고, API 규칙은 핫링크를 금지하는 대신 "쓰려면 서버에 내려받으라"고 한다.
-                  파일을 받아 OCI Object Storage에 올린다. 출처 필드는 API 에 내보내지
+                  업로드할 파일은 로컬에만 저장한다. 출처 필드는 API 에 내보내지
                   않는다(사용자 결정, docs/spec-index.md). Wikidata 등 저작자 표시가 필요한 출처는
                   한 장이라도 섞지 않는다 — 섞는 순간 출처 필드가 다시 필요해진다.
   - 도시 영문명 : GeoNames cities5000 (asciiname) — Pixabay 검색어로 쓴다
@@ -32,13 +32,19 @@
   manual 로 적는다.
 
 사용법
-  PIXABAY_API_KEY=... python3 scripts/build-location-images.py [--min-population 200000]
-      [--work-dir build/location-images] [--limit N] [--oci-bucket <bucket>]
+  신규 생성은 PIXABAY_API_KEY 환경변수를 설정한 뒤 실행한다.
+  python3 scripts/build-location-images.py [--min-population 200000] [--limit N]
+      [--work-dir build/location-images]
 
-  --oci-bucket을 주면 OCI CLI로 JPG를 locations/cities/에 올린다. 생략하면 로컬 파일만 만든다.
+  이미 확보한 사진을 복구할 때는 백업 TSV와 아래 입력 중 하나를 지정한다.
+  python3 scripts/build-location-images.py --restore-tsv <백업.tsv> --work-dir <빈 디렉터리>
+      (--source-dir <cityId.jpg 파일이 있는 폴더> | --source-base-url https://<기존 CDN 루트>
+       | --pixabay-city-id <도시 ID>)
 
-  Pixabay 는 분당 100회 제한이라 3,000개 도시에 약 1시간 걸린다. 받은 이미지와 검색 결과는 work-dir 에
-  캐시되어 중단 후 다시 실행하면 이어서 한다. 표준 라이브러리만 사용한다.
+  복구는 성공한 JPEG와 매핑만 <work-dir>/images 및 <work-dir>/city_images.tsv에 저장한다.
+  원본 TSV와 앱 데이터는 수정하지 않는다. 공개 URL에는 기존 objectKey를 붙인다.
+  Pixabay API로 원본을 재조회하려면 키를 설정하고 도시 하나를 명시한다. 대량 수집에 사용하지 않는다.
+  모든 모드는 로컬 파일만 생성하며 표준 라이브러리만 사용한다.
 """
 
 import argparse
@@ -48,14 +54,14 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from http.client import HTTPException
+from pathlib import Path
 
 GEONAMES_CITIES = "https://download.geonames.org/export/dump/cities5000.zip"
 CLDR_TERRITORIES_EN = (
@@ -137,15 +143,18 @@ def select_targets(min_population, geonames):
     return targets
 
 
-def pixabay_search(api_key, query, cache_path):
-    """검색 결과를 캐시해 재실행 시 요청을 반복하지 않는다."""
-    if os.path.exists(cache_path):
+def pixabay_search(api_key, query, cache_path, *, image_id=None):
+    """API 응답을 24시간 캐시하고 만료된 이미지 링크는 다시 조회한다."""
+    if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 86400:
         with open(cache_path, encoding="utf-8") as f:
             return json.load(f)
-    params = {
-        "key": api_key, "q": query[:100], "image_type": "photo", "orientation": "horizontal",
-        "safesearch": "true", "order": "popular", "per_page": 100,
-    }
+    if image_id is not None:
+        params = {"key": api_key, "id": image_id}
+    else:
+        params = {
+            "key": api_key, "q": query[:100], "image_type": "photo", "orientation": "horizontal",
+            "safesearch": "true", "order": "popular", "per_page": 100,
+        }
     url = PIXABAY_API + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(4):
@@ -157,16 +166,16 @@ def pixabay_search(api_key, query, cache_path):
             if e.code == 429:  # 분당 제한 — 한 번 쉬고 다시
                 time.sleep(60)
                 continue
-            if attempt == 3:
-                raise
+            if e.code < 500 or attempt == 3:
+                sys.exit(f"Pixabay 요청 실패 (HTTP {e.code})")
             time.sleep(5)
-        except OSError:   # URLError·socket.timeout 모두 OSError 다 (3.9 의 socket.timeout 은 TimeoutError 가 아니다)
+        except (OSError, HTTPException, ValueError):
             if attempt == 3:
-                raise
+                # 원본 예외에 API 키가 포함된 요청 URL이 들어갈 수 있다.
+                sys.exit("Pixabay 요청 실패")
             time.sleep(5)
     else:
-        # 재시도를 다 써도 429 면 결과를 캐시하지 않는다 — 빈 결과로 남기면 "사진 없는 도시"로 굳어진다.
-        raise RuntimeError(f"Pixabay 요청이 계속 429 다: {query}")
+        sys.exit("Pixabay 요청 한도 초과")
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(hits, f, ensure_ascii=False)
@@ -205,37 +214,42 @@ def pick(hits, ascii_name):
 
 
 def image_urls(hit):
-    """내려받을 URL 후보(우선순위순).
-
-    API 가 주는 largeImageURL/webformatURL 은 pixabay.com/get/ 경로라 연속 요청에 429 가 난다(실측).
-    같은 사진의 CDN 경로(previewURL 의 _150 → _1280/_640)는 제한 없이 받히므로 그쪽을 먼저 쓴다.
-    """
-    urls = []
-    preview = hit.get("previewURL", "")
-    if preview.endswith("_150.jpg"):
-        urls += [preview[: -len("_150.jpg")] + "_1280.jpg", preview[: -len("_150.jpg")] + "_640.jpg"]
-    urls += [u for u in (hit.get("largeImageURL"), hit.get("webformatURL")) if u]
-    return urls
+    return [url for url in (hit.get("largeImageURL"), hit.get("webformatURL"))
+            if url and url.startswith("https://")]
 
 
-def fetch_image(urls, dest):
-    if os.path.exists(dest) and os.path.getsize(dest) > 0:
-        return
-    tmp = dest + ".part"
-    last = None
+def is_jpeg(path):
+    """HTML 오류 응답 및 전송 중 잘린 JPEG를 걸러낸다."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size < 5:
+        return False
+    with path.open("rb") as f:
+        if f.read(3) != b"\xff\xd8\xff":
+            return False
+        f.seek(-2, os.SEEK_END)
+        return f.read() == b"\xff\xd9"
+
+
+def fetch_image(urls, dest, *, use_cache=True):
+    dest = Path(dest)
+    if use_cache and is_jpeg(dest):
+        return True
+    tmp = dest.with_suffix(".jpg.part")
     for url in urls:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp, "wb") as f:
-                if not resp.headers.get("Content-Type", "").startswith("image/"):
-                    raise ValueError("이미지가 아닌 응답: " + resp.headers.get("Content-Type", ""))
-                while chunk := resp.read(1 << 20):
-                    f.write(chunk)
-            os.replace(tmp, dest)
-            return
-        except Exception as e:  # 다음 후보 URL 로
-            last = e
-    raise RuntimeError(f"모든 URL 실패: {last}")
+            with urllib.request.urlopen(req, timeout=60) as resp, tmp.open("wb") as f:
+                mime = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if mime not in ("image/jpeg", "application/octet-stream"):
+                    continue
+                shutil.copyfileobj(resp, f)
+            if is_jpeg(tmp):
+                tmp.replace(dest)
+                return True
+        except (OSError, HTTPException):
+            continue
+        finally:
+            tmp.unlink(missing_ok=True)
+    return False
 
 
 def write_tsv(path, version, rows):
@@ -249,6 +263,73 @@ def write_tsv(path, version, rows):
             writer.writerow(row)
 
 
+def restore(args, api_key):
+    work = Path(args.work_dir)
+    if work.exists() and (not work.is_dir() or any(work.iterdir())):
+        sys.exit("복구용 --work-dir은 새 경로 또는 빈 디렉터리여야 합니다")
+    if args.source_dir and not args.source_dir.is_dir():
+        sys.exit("기존 JPEG 폴더를 확인하세요")
+    if args.source_base_url:
+        url = urllib.parse.urlsplit(args.source_base_url)
+        if url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment:
+            sys.exit("공개 원본의 HTTPS 루트 URL만 지정하세요")
+    if args.pixabay_city_id and not api_key:
+        sys.exit("Pixabay 원본 조회에는 PIXABAY_API_KEY 환경변수가 필요합니다")
+
+    cities = {row[0] for row in read_tsv(CITIES_TSV)}
+    backup = {}
+    for row in read_tsv(args.restore_tsv):
+        if len(row) != 4 or not all(value.strip() for value in row):
+            sys.exit("백업 TSV 형식 오류")
+        city_id, key, source, source_id = row
+        if (not city_id.isdecimal() or city_id in backup or key != f"{OBJECT_KEY_PREFIX}/{city_id}.jpg"
+                or len(source) > 16
+                or (source == SOURCE_PIXABAY and not source_id.isdecimal())):
+            sys.exit("백업 TSV에 잘못된 도시 ID, 중복, 객체 경로 또는 사진 ID가 있습니다")
+        if city_id in cities:
+            backup[city_id] = row
+
+    if args.pixabay_city_id:
+        row = backup.get(args.pixabay_city_id)
+        if not row or row[2] != SOURCE_PIXABAY:
+            sys.exit("백업에서 해당 도시의 Pixabay 사진을 찾을 수 없습니다")
+        targets = [row]
+    else:
+        targets = list(backup.values())[:args.limit]
+    if not targets:
+        sys.exit("복구할 도시가 없습니다")
+
+    photos = work / "images"
+    photos.mkdir(parents=True)
+    recovered = []
+    for row in targets:
+        city_id, key, _, source_id = row
+        dest = photos / f"{city_id}.jpg"
+        if args.source_dir:
+            local = args.source_dir / dest.name
+            if is_jpeg(local):
+                shutil.copyfile(local, dest)
+        elif args.source_base_url:
+            fetch_image([f"{args.source_base_url.rstrip('/')}/{key}"], dest)
+        else:
+            cache = work.parent / "location-pixabay-cache" / f"{source_id}.json"
+            hits = pixabay_search(api_key, "", cache, image_id=source_id)
+            hit = next((h for h in hits if str(h.get("id")) == source_id), None)
+            if hit:
+                fetch_image(image_urls(hit), dest)
+        if is_jpeg(dest):
+            recovered.append(row)
+        else:
+            print(f"복구 실패 cityId={city_id}", file=sys.stderr)
+    if not recovered:
+        sys.exit("복구된 사진이 없어 TSV를 생성하지 않았습니다")
+
+    version = args.version or datetime.datetime.now().strftime("restored-%Y%m%d-%H%M%S")
+    output = work / "city_images.tsv"
+    write_tsv(output, version, recovered)
+    print(f"복구 {len(recovered)}/{len(targets)}건, 매핑 {output}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -257,12 +338,22 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="앞에서 N개 도시만 처리(점검용)")
     parser.add_argument("--version", default=None,
                         help="데이터셋 버전 (기본: pixabay-YYYYMMDD-<행 수>; 같은 날 재생성해도 행 수가 다르면 재적재된다)")
-    parser.add_argument("--oci-bucket", help="업로드할 OCI 버킷 이름. 생략하면 로컬 파일만 생성")
+    parser.add_argument("--restore-tsv", type=Path, help="기존 사진 매핑으로 로컬 복구")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--source-dir", type=Path, help="기존 <cityId>.jpg 파일이 있는 폴더")
+    source.add_argument("--source-base-url", help="기존 공개 사진 서버의 HTTPS 루트")
+    source.add_argument("--pixabay-city-id", help="백업의 원본 사진 ID로 복구할 도시 하나")
     args = parser.parse_args()
-    if args.oci_bucket and not shutil.which("oci"):
-        parser.error("--oci-bucket을 사용하려면 OCI CLI가 필요합니다")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit은 양수여야 합니다")
+    if args.version is not None and (not args.version.strip() or any(c in args.version for c in "\t\r\n")):
+        parser.error("버전은 빈 값이나 탭, 개행을 포함할 수 없습니다")
+    if bool(args.restore_tsv) != bool(args.source_dir or args.source_base_url or args.pixabay_city_id):
+        parser.error("--restore-tsv와 원본 입력 하나를 함께 지정하세요")
 
     api_key = os.environ.get("PIXABAY_API_KEY")
+    if args.restore_tsv:
+        return restore(args, api_key)
     if not api_key:
         sys.exit("PIXABAY_API_KEY 환경변수가 필요하다 (커밋하지 말 것)")
 
@@ -287,7 +378,7 @@ def main():
         print(f"  기존 {len(existing)}건 (수동 지정 {len(manual)}건 보존)")
 
     print("2/3 Pixabay 검색·다운로드")
-    rows, selected_files, started = dict(existing), [], time.time()
+    rows, found, started = dict(existing), 0, time.time()
     for i, city_id in enumerate(targets, 1):
         if city_id in manual:
             continue
@@ -299,16 +390,16 @@ def main():
             rows.pop(city_id, None)  # 전에는 있었는데 이번 규칙으로 빠졌다면 제거
             continue
         dest = os.path.join(images_dir, f"{city_id}.jpg")
-        try:
-            fetch_image(image_urls(hit), dest)
-        except Exception as e:  # 한 장 실패로 전체를 멈추지 않는다
-            print(f"  이미지 다운로드 실패 {city_id} ({ascii_name}): {e}")
+        source_id = str(hit["id"])
+        same_photo = city_id in existing and existing[city_id][3] == source_id
+        if not fetch_image(image_urls(hit), dest, use_cache=same_photo):
+            rows.pop(city_id, None)
+            print(f"  이미지 다운로드 실패 {city_id} ({ascii_name})")
             continue
-        rows[city_id] = [city_id, f"{OBJECT_KEY_PREFIX}/{city_id}.jpg", SOURCE_PIXABAY, str(hit["id"])]
-        selected_files.append(dest)
+        rows[city_id] = [city_id, f"{OBJECT_KEY_PREFIX}/{city_id}.jpg", SOURCE_PIXABAY, source_id]
+        found += 1
         if i % 100 == 0:
-            print(f"  {i}/{len(targets)} 처리, 사진 {len(selected_files)}건, {time.time() - started:.0f}초", flush=True)
-    found = len(selected_files)
+            print(f"  {i}/{len(targets)} 처리, 사진 {found}건, {time.time() - started:.0f}초", flush=True)
     print(f"  사진 확보 {found}건 / 대상 {len(targets)}개 ({100 * found // max(len(targets), 1)}%)")
 
     print("3/3 TSV 작성")
@@ -319,16 +410,8 @@ def main():
         for value in row:
             if "\t" in value or "\n" in value or not value.strip():
                 sys.exit(f"오류: 탭/개행/빈 값이 있다: {row}")
-    if args.oci_bucket and selected_files:
-        # 기존 캐시에 있는 다른 도시나 수동 지정 이미지를 업로드하지 않는다.
-        with tempfile.TemporaryDirectory(dir=args.work_dir) as upload_dir:
-            for path in selected_files:
-                os.link(path, os.path.join(upload_dir, os.path.basename(path)))
-            subprocess.run([
-                "oci", "os", "object", "bulk-upload", "--bucket-name", args.oci_bucket,
-                "--src-dir", upload_dir, "--object-prefix", OBJECT_KEY_PREFIX + "/",
-                "--content-type", "image/jpeg",
-            ], check=True)
+    if not ordered:
+        sys.exit("확보한 사진이 없어 기존 TSV를 유지합니다")
     write_tsv(OUT_TSV, version, ordered)
     print(f"  생성: {OUT_TSV} ({len(ordered)}건, version={version})")
     print("완료")

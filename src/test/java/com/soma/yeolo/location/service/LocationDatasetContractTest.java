@@ -78,7 +78,12 @@ class LocationDatasetContractTest {
         }
         var images = rows("data/locations/city_images.tsv", LocationSeedLoader.CITY_IMAGE_COLUMNS, 4);
         assertThat(images.stream().map(row -> row[0]).toList())
-                .doesNotHaveDuplicates().isSubsetOf(byId.keySet());
+                .isNotEmpty().doesNotHaveDuplicates().isSubsetOf(byId.keySet());
+        assertThat(images).allSatisfy(row -> {
+            assertThat(row[1]).isEqualTo("locations/cities/" + row[0] + ".jpg");
+            assertThat(row[2]).isNotBlank().hasSizeLessThanOrEqualTo(16);
+            assertThat(row[3]).isNotBlank();
+        });
     }
 
     @Test

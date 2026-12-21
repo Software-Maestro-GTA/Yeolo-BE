@@ -3,7 +3,7 @@ package com.soma.yeolo.course.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.soma.yeolo.course.domain.SavedCourse;
-import com.soma.yeolo.location.service.LocationImageReader;
+import com.soma.yeolo.location.service.DestinationCoverReader;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -21,7 +21,7 @@ class CourseCoverImageResolverTest {
 
     private final List<String> lookups = new ArrayList<>();
     private String cityImage;
-    private final LocationImageReader reader = (country, city) -> {
+    private final DestinationCoverReader reader = (country, city) -> {
         lookups.add(country + "/" + city);
         return Optional.ofNullable(cityImage);
     };
@@ -49,7 +49,15 @@ class CourseCoverImageResolverTest {
     }
 
     @Test
-    void 도시_사진도_없으면_null이다() {
+    void 빈_저장값은_목적지_표지로_대체한다() {
+        cityImage = "https://cdn/locations/cover.jpg";
+
+        assertThat(resolver.resolve(course("오사카", "  "))).isEqualTo(cityImage);
+        assertThat(resolver.batch().apply(course("오사카", ""))).isEqualTo(cityImage);
+    }
+
+    @Test
+    void 공개_이미지_주소를_설정하지_않으면_null이다() {
         assertThat(resolver.resolve(course("오사카", null))).isNull();
     }
 

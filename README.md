@@ -236,50 +236,43 @@ docker build -t yeolo-be-jobs-test .
 bash scripts/test-jobs-migration.sh yeolo-be-jobs-test
 ```
 
-## 프로필 사진용 OCI Object Storage
+## 도시 사진과 코스 표지
 
-기본값 `PROFILE_IMAGE_PROVIDER=stub`은 가상 URL만 반환하므로 실제 사진은 열리지 않습니다.
-실제 저장에는 도시 사진과 분리된 **비공개 Standard 버킷**을 준비합니다. [객체 버전 관리](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingversioning.htm)는
-`Disabled`로 두고 삭제를 제한하는 보존 규칙과 현재 사진까지 삭제하는 일괄 만료 규칙은 두지 않습니다.
-BE는 기동 시와 탈퇴 처리 시 공개 여부 및 버전 관리 상태를 검사합니다.
+공개 사진의 루트 주소는 `LOCATION_IMAGE_BASE_URL`로 설정합니다. 운영에서는 GitHub `production`의
+같은 이름의 Variable을 사용합니다. BE는 [도시 사진 목록](docs/location-dataset.md#도시-사진-city_imagestsv)의
+객체 경로를 주소에 붙입니다. 공개 파일을 읽는 데 저장소 키는 필요 없습니다.
 
-OCI Compute에서는 인스턴스를 동적 그룹에 등록합니다. 해당 버킷에만
-[`BUCKET_READ`, `OBJECT_INSPECT`, `OBJECT_CREATE`, `OBJECT_READ`, `OBJECT_DELETE` 권한](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/objectstoragepolicyreference.htm)을 부여합니다.
-다음 예시에서 네임스페이스, 버킷, 리전, BE 외부 주소를 환경에 맞게 바꿉니다.
+## 프로필 사진용 Cloudflare R2
+
+기본 `PROFILE_IMAGE_PROVIDER=stub`은 가상 URL만 반환하며 파일을 저장하지 않습니다.
+프로필 업로드를 활성화할 때만 [비공개 R2 버킷](https://developers.cloudflare.com/r2/buckets/public-buckets/)을
+별도로 생성하세요. 도시 사진 버킷과 키를 공유하지 않습니다. **Custom Domains와 r2.dev를 모두 끄고**,
+공개 Worker 연결, 삭제를 막는 잠금이나 현재 사진을 자동으로 삭제하는 수명 주기 규칙이 없는지 확인합니다.
+R2의 S3 호환 API는 공개 여부를 조회할 수 없어 운영자가 직접 확인한 뒤 활성화해야 합니다.
+
+다음은 GitHub `production` Variables 또는 로컬 테스트용 `.env` 설정입니다.
 
 ```dotenv
-PROFILE_IMAGE_PROVIDER=oci
-PROFILE_IMAGE_OCI_AUTH=instance-principal
-PROFILE_IMAGE_OCI_NAMESPACE=your-namespace
-PROFILE_IMAGE_OCI_BUCKET=yeolo-profiles
-PROFILE_IMAGE_OCI_REGION=ap-seoul-1
+PROFILE_IMAGE_PROVIDER=r2
+PROFILE_IMAGE_R2_ACCOUNT_ID=<Cloudflare 계정 ID>
+PROFILE_IMAGE_R2_BUCKET=yeolo-profiles
+PROFILE_IMAGE_R2_PRIVATE_CONFIRMED=true
 PROFILE_IMAGE_BASE_URL=https://api.example.com
 PROFILE_IMAGE_KEY_PREFIX=profile-images
 ```
 
+[프로필 버킷에만 Object Read & Write를 허용한 키](https://developers.cloudflare.com/r2/api/tokens/)를 발급해
+`PROFILE_IMAGE_R2_ACCESS_KEY_ID`와 `PROFILE_IMAGE_R2_SECRET_ACCESS_KEY`를 GitHub `production` Secrets에 넣습니다.
+로컬에서는 테스트 버킷 전용 키를 `.env`에 넣고 `bash scripts/dev.sh`로 실행합니다.
+
 - `PROFILE_IMAGE_BASE_URL`은 앱에서 접근 가능한 BE 주소입니다. 경로와 쿼리는 제외합니다.
   사진당 기본 한도는 5 MiB이고 JPEG, PNG, WebP를 받습니다.
-- OCI에는 `profile-images/{userId}/{uuid}.{확장자}`로 저장합니다. DB에는 BE가 제공하는
-  `/api/profile-images/{userId}/{파일명}`의 전체 URL을 저장합니다. 서비스 시작 후 주소, 버킷 또는 접두사를
-  바꿀 때는 기존 URL과 객체도 함께 이전해야 합니다. 기존 외부 URL은 자동 변환되지 않습니다.
+- R2에는 `profile-images/{userId}/{uuid}.{확장자}`로 저장합니다. DB에는 BE가 제공하는
+  `/api/profile-images/{userId}/{파일명}`의 전체 URL을 저장합니다. 주소, 버킷 또는 접두사를
+  바꿀 때는 기존 URL과 객체도 함께 이전해야 합니다.
 - 로그인 전 초대 미리보기를 위해 현재 사진은 URL을 아는 사람이 조회할 수 있습니다.
   교체된 사진은 즉시 조회가 차단되며 회원 탈퇴 시 해당 사용자의 이전 사진까지 삭제합니다.
-  삭제 실패 시 탈퇴도 실패합니다. 도시 사진의 `LOCATION_IMAGE_BASE_URL`은 별개입니다.
-
-### 로컬에서 실제 OCI 연동 확인
-
-테스트 전용 버킷과 API 키를 사용합니다. 직접 실행 시 `PROFILE_IMAGE_OCI_AUTH=config-file`로 바꾸고
-기본 `~/.oci/config` 또는 `PROFILE_IMAGE_OCI_CONFIG_FILE` 경로를 사용합니다.
-`PROFILE_IMAGE_OCI_CONFIG_PROFILE`은 기본 `DEFAULT`입니다.
-
-Docker에서는 위 버킷 정보와 외부 주소를 `.env`에 설정하고 저장소 밖에 전용 디렉터리를 만듭니다.
-이 디렉터리에는 테스트용 `config`와 `key.pem`만 두고 `config`의 `key_file`을
-`/run/yeolo-oci/key.pem`으로 지정합니다. 아래 설정은 해당 디렉터리를 읽기 전용으로 연결하고
-`config-file` 인증을 선택합니다. 개인 키 내용은 환경 변수나 이미지에 넣지 않습니다.
-
-```bash
-YEOLO_OCI_CONFIG_DIR="$HOME/.yeolo-oci" docker compose -f compose.yaml -f compose.oci.yaml up -d --build --wait be
-```
+  삭제 실패 시 탈퇴도 실패합니다.
 
 ## 코스 상세의 일차별 지도 설정 (선택)
 

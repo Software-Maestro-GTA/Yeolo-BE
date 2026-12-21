@@ -18,7 +18,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
-import com.soma.yeolo.location.service.LocationImageReader;
+import com.soma.yeolo.location.service.DestinationCoverReader;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -117,7 +117,7 @@ class CourseQueryServiceTest {
     }
 
     /** 도시 사진 포트 fake: (국가, 도시) 쌍에 미리 넣어둔 URL 만 돌려준다. */
-    private static final class FakeLocationImageReader implements LocationImageReader {
+    private static final class FakeDestinationCoverReader implements DestinationCoverReader {
         private final java.util.Map<String, String> images = new java.util.HashMap<>();
 
         void put(String country, String city, String url) {
@@ -125,7 +125,7 @@ class CourseQueryServiceTest {
         }
 
         @Override
-        public Optional<String> findCityImageUrl(String countryName, String cityName) {
+        public Optional<String> findDestinationCover(String countryName, String cityName) {
             return Optional.ofNullable(images.get(countryName + "/" + cityName));
         }
     }
@@ -156,7 +156,7 @@ class CourseQueryServiceTest {
 
     private final FakeCourseRepository courses = new FakeCourseRepository();
     private final FakeCourseSharing sharing = new FakeCourseSharing();
-    private final FakeLocationImageReader cityImages = new FakeLocationImageReader();
+    private final FakeDestinationCoverReader cityImages = new FakeDestinationCoverReader();
     private final FakeCountryCurrencyReader currencies = new FakeCountryCurrencyReader();
     private final FakeExchangeRateProvider exchangeRates = new FakeExchangeRateProvider();
 
@@ -229,7 +229,7 @@ class CourseQueryServiceTest {
     }
 
     @Test
-    void 도시_사진도_없으면_대표_이미지는_null이다() {
+    void 공개_표지_주소도_없으면_대표_이미지는_null이다() {
         UUID me = UUID.randomUUID();
         courses.store.add(course(UUID.randomUUID(), me, "사진 없는 코스", "{\"days\":[]}", Instant.now(), null));
 

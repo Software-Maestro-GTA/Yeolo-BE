@@ -27,7 +27,7 @@ import org.springframework.util.StringUtils;
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-public class LocationImageService implements LocationImageReader {
+public class LocationImageService implements LocationImageReader, DestinationCoverReader {
 
     private static final Pageable FIRST = PageRequest.of(0, 1);
 
@@ -35,6 +35,19 @@ public class LocationImageService implements LocationImageReader {
     private final CityRepository cityRepository;
     private final CityImageRepository cityImageRepository;
     private final LocationImageProperties properties;
+
+    /** 코스 목록에 다른 도시의 사진이 표시되지 않도록 추천 도시와 폴백을 분리한다. */
+    @Override
+    public Optional<String> findDestinationCover(String countryName, String cityName) {
+        if (!StringUtils.hasText(properties.baseUrl())) {
+            return Optional.empty();
+        }
+        String key = countryRepository.findByAnySearchName(SearchKeys.normalize(countryName))
+                .flatMap(country -> cityImage(country.getCountryId(), cityName))
+                .map(CityImageEntity::getObjectKey)
+                .orElse("locations/cover.jpg");
+        return Optional.of(toUrl(key));
+    }
 
     @Override
     public Optional<String> findCityImageUrl(String countryName, String cityName) {
@@ -51,6 +64,7 @@ public class LocationImageService implements LocationImageReader {
         return cityImage(countryId, cityName)
                 .or(() -> capitalImage(country.get()))
                 .or(() -> largestCityImage(countryId))
+                .map(CityImageEntity::getObjectKey)
                 .map(this::toUrl);
     }
 
@@ -85,9 +99,9 @@ public class LocationImageService implements LocationImageReader {
                 .flatMap(cityImageRepository::findById);
     }
 
-    private String toUrl(CityImageEntity image) {
+    private String toUrl(String key) {
         String base = properties.baseUrl().strip();
         base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
-        return base + "/" + image.getObjectKey();
+        return base + "/" + key;
     }
 }

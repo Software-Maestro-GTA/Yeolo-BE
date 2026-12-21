@@ -10,12 +10,10 @@ import lombok.NoArgsConstructor;
 
 /**
  * 도시 대표 사진 (API-PREF-4 {@code recommendCity.imageUrl}, API-COURSE-3 {@code coverImageUrl} 폴백).
- * 저장소의 {@code city_images.tsv}를 기동 시 적재한 파생물이다 — 사진 파일은 빌드 스크립트
- * ({@code scripts/build-location-images.py})가 Pixabay에서 받아 객체 스토리지에 올리고, 여기에는 환경에 무관한
- * 객체 키만 둔다. URL 은 {@code location.images.base-url} 과 합쳐 런타임에 만든다.
+ * 기동 시 {@code city_images.tsv}에 등록된 공개 사진의 경로와 출처를 적재한다.
+ * 사진은 별도 배포하며 URL은 {@code location.images.base-url}과 객체 키를 합쳐 조회 시점에 만든다.
  *
- * <p>출처는 라이선스 추적용으로만 보관하고 API 로 내보내지 않는다(Pixabay Content License 는 저작자
- * 표시가 필요 없다 — 저작자 표시가 필요한 출처는 섞지 않는다는 전제다. docs/spec-index.md).
+ * <p>출처는 내부 추적용이며 API에는 내보내지 않는다. 별도 저작자 표시가 필요 없는 사진만 사용한다.
  */
 @Getter
 @Entity
@@ -32,11 +30,11 @@ public class CityImageEntity {
     @Column(name = "object_key", nullable = false, columnDefinition = "text")
     private String objectKey;
 
-    /** 사진 출처 식별자. {@code pixabay} 또는 수동 지정 {@code manual}. */
+    /** 사진 출처 식별자. 예를 들어 yeolo, unsplash, pixabay, manual. */
     @Column(name = "source", length = 16, nullable = false)
     private String source;
 
-    /** 출처 쪽 사진 식별자(Pixabay 이미지 id 등). 재검토·교체 시 추적용. */
+    /** 출처의 사진 ID나 원본 파일명. 재검토·교체 시 추적용. */
     @Column(name = "source_id", nullable = false, columnDefinition = "text")
     private String sourceId;
 

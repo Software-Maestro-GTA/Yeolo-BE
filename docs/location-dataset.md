@@ -21,7 +21,7 @@
 | 도시 목록·인구·소속 국가 | [GeoNames](https://download.geonames.org/export/dump/) `cities5000` 중 §선정 규칙 통과분 |
 | 도시 한국어명 | 덮어쓰기 파일 > GeoNames `alternateNamesV2` (`isolanguage=ko`) > [Wikidata](https://www.wikidata.org) 한국어 라벨(`P1566` GeoNames ID 로 연결) |
 | 도시 영문명 | 덮어쓰기 파일 > GeoNames `alternateNamesV2` (`isolanguage=en`) > GeoNames `name` > `asciiname` |
-| 도시 대표 사진 | [Pixabay API](https://pixabay.com/api/docs/) — 아래 §도시 사진 |
+| 도시 대표 사진 | Yeolo 웹 공개 자산과 [Unsplash 무료 사진](https://unsplash.com/license) — 아래 §도시 사진 |
 
 ## 파일
 
@@ -63,7 +63,7 @@ scripts/
    암마인·오데르, 푸저우 福州·抚州, Sendai 仙台·川内). 명세에 `cityId`가 없어 FE 는 이름만 보내므로 둘을
    구분할 길이 없다 — 어느 언어로 목록을 보든 마찬가지다.
 
-2026-12-17 기준 **195개국, 6,227개 도시**다. OCI 전환을 준비하며 도시 사진 목록은 비웠다. `cities.tsv`는 국가 코드별로 묶고
+2026-12-17 기준 **195개국, 6,227개 도시**다. `cities.tsv`는 국가 코드별로 묶고
 같은 국가 안에서 인구 내림차순, 도시 ID 순으로 정렬한다. API는 기존처럼 표시명 오름차순으로 반환한다.
 
 ### 코스 생성 시 검증
@@ -151,34 +151,48 @@ python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2  
 
 ## 도시 사진 (`city_images.tsv`)
 
-API-PREF-4 의 `recommendCity.imageUrl` 과 API-COURSE-3 의 `coverImageUrl` 폴백에 쓰는 도시 대표 사진이다.
-명세에 출처 규정이 없어 BE 에서 정했다(근거: `docs/spec-index.md` §2026-10-14).
+코스 목록(API-COURSE-3)과 초대 미리보기(API-SHARE-2)는 저장된 표지 URL이 없거나 공백이면
+목적지 도시 사진을 찾는다. 사진이 없으면 공통 여행 표지 `locations/cover.jpg`를 쓴다.
+두 경로 모두 조회 시점에 결정한다. 취향 요약(API-PREF-4)의 `recommendCity.imageUrl`은 기존의
+도시 → 수도 → 사진 있는 최대 인구 도시 → 빈 값 순서를 유지한다.
 
-- **초기화** 시 `#version` 값을 바꾸고 열 이름을 남긴다. 다음 기동 때 `city_images`만 새 목록으로 교체한다.
-  기존 PostgreSQL에는 BE를 교체하기 전에 [도시 사진 DDL](ddl/city_images.sql)을 적용한다.
-  `s3_key`를 `object_key`로 바꾸며 새 DB에서도 같은 파일로 테이블을 생성할 수 있다.
-- **연결**은 `city_images.city_id → cities.city_id`, `cities.country_id → countries.country_id`를 따른다.
-  한 도시당 대표 사진은 최대 한 장이다. 한영 지명은 국가·도시 테이블에서만 관리한다.
-- **수집**은 인구 20만 이상 도시와 각국 수도를 대상으로 한다. Pixabay 출처와 원본 이미지 ID는 내부 추적용이다.
-  사진 조회는 도시 → 수도 → 사진 있는 최다 인구 도시 → 빈 값 순으로 처리한다(`LocationImageService`).
-- **선정 규칙:** 도시명이 태그에 **단어 단위로 완전히** 있는 사진만(퍼지 매칭 오탐 방지), 경관 키워드 태그
-  우선, 그다음 좋아요 순. 상세는 `scripts/build-location-images.py` 머리말.
-- **수동 덮어쓰기:** 관광 상위 도시의 사진이 마음에 들지 않으면 TSV 의 그 행을 `source=manual` 로 바꾸고
-  이미지를 직접 올린다. 스크립트는 `manual` 행을 다시 검색하지 않고 보존한다.
-- **파일 위치**는 OCI Object Storage의 `locations/cities/<cityId>.jpg`다. TSV의 `objectKey`에는 이 경로만 넣는다.
-  BE는 도시 사진 전용 `LOCATION_IMAGE_BASE_URL`과 객체 키를 합친다. 공개 URL의 객체 경로 앞부분까지 설정하며
-  주소가 비어 있으면 도시 사진 URL을 생략한다. 프로필 이미지 설정과 독립적으로 관리한다.
-- 도시 데이터셋에서 빠진 도시의 사진은 `build-location-dataset.py`가 TSV 에서 지우고 버전에 `+pruned-남은행수`를
-  붙인다. 버킷의 파일은 지우지 않는다.
-  인구 하한을 내려 도시가 늘면 `build-location-images.py`를 다시 돌려 사진을 받는다.
+### 파일과 출처
 
-```bash
-python3 scripts/build-location-images.py                           # 로컬 JPG와 TSV만 생성
-python3 scripts/build-location-images.py --oci-bucket <버킷명>       # OCI CLI를 사용해 업로드까지 실행
-```
+- 사진은 Cloudflare Pages 프로젝트 `yeolo-location-images`에 배포한다. BE는 `LOCATION_IMAGE_BASE_URL`과
+  `locations/cities/<cityId>.jpg`를 합친다. 운영 주소는 `https://images.yeolo.app`이다.
+  주소가 없으면 공개 표지 URL을 생략한다. 프로필 사진과 키는 Pages에 올리지 않는다.
+- `city_images.city_id → cities.city_id → cities.country_id → countries.country_id`로 연결한다.
+  출처와 사진 ID는 내부에서 관리한다. `unsplash` 행은 `https://unsplash.com/photos/<sourceId>`의
+  [무료 라이선스](https://unsplash.com/license)를 확인한 사진이다. `yeolo` 행은
+  `Yeolo-FE/packages/web/public/images/<sourceId>`를 JPEG로 인코딩했다.
+  공통 표지 원본은 `Yeolo-FE/packages/web/public/booking/flight-booking.jpg`다.
+- 기존 PostgreSQL의 `s3_key` 컬럼은 [도시 사진 DDL](ddl/city_images.sql)로 `object_key`로 바꾼다.
+  이미 이 스키마를 사용하면 배포 시 DDL이나 기존 코스 데이터 수정은 필요 없다.
 
-`PIXABAY_API_KEY`는 환경변수로만 설정한다. 검색 결과와 이미지는 작업 디렉터리에 캐시된다.
-실제 버킷에 업로드한 경로와 TSV가 일치하는지 확인한 뒤 배포한다.
+### 사진 교체와 복구
+
+1. JPG 사본과 매핑을 함께 보관한다. TSV만으로 원본이 복구되지는 않는다.
+   다음 명령은 기존 사본 중 유효한 JPEG를 빈 작업 폴더로 복사한다.
+   원본이 공개 HTTPS 서버에 남아 있으면 `--source-dir`을 `--source-base-url https://images.yeolo.app`으로 바꾼다.
+   이 경우 공통 표지는 별도로 받는다.
+
+   ```bash
+   python3 scripts/build-location-images.py \
+     --restore-tsv src/main/resources/data/locations/city_images.tsv \
+     --source-dir /path/to/backup/locations/cities \
+     --work-dir build/location-recovery
+   ```
+
+2. `build/location-recovery/images`와 `build/location-recovery/city_images.tsv`의 성공 건수를 원래 목록과
+   비교한다. 일부 복구된 TSV로 전체 목록을 덮어쓰지 않는다. 이전 Pixabay 목록에서 한 장만 찾을 때는
+   `PIXABAY_API_KEY`를 환경변수로 주고 `--pixabay-city-id <도시 ID>`로 한 건을 지정한다.
+   [Pixabay API 이용 조건](https://pixabay.com/api/docs/)에 따라 대량 수집과 핫링크를 피한다.
+3. [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)는 배포할 때마다
+   전체 파일을 올린다. 기존 도시 사진을 포함한 `locations/cities/*.jpg`, 공통 표지 `locations/cover.jpg`,
+   캐시 정책 `_headers`만 공개 폴더에 둔다. 출처 목록, 백업 ZIP, 설정 파일은 제외한다.
+4. 실제 공개 호스트에서 모든 파일의 HTTP 200, `image/jpeg`, 원본과 일치하는 바이트를 확인하고
+   `city_images.tsv`의 `#version`을 갱신한다. 다음 BE 기동 시 사진 매핑이 한 트랜잭션으로 교체된다.
+   코스 목록은 기존 코스도 새 표지를 조회한다. 매핑과 파일을 함께 롤백할 수 있게 이전 사본도 보관한다.
 
 ## 적재 동작
 

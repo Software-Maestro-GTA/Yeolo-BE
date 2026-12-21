@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * 프로필 이미지 저장 스텁(기본값). 외부 호출 없이 합성 URL만 돌려준다.
  *
- * <p>{@code profile-image.provider=oci}로 설정하면 실 저장소 구현이 대신 활성화된다. 스텁은 OCI
+ * <p>{@code profile-image.provider=r2}로 설정하면 실 저장소 구현이 대신 활성화된다. 스텁은 R2
  * 자격증명·버킷 없이도 "업로드 → 검증 → profileImageUrl 갱신 → 응답" 전체 흐름을 로컬에서
  * 검증할 수 있게 한다({@code geocode.provider=stub}과 같은 방식).
  *

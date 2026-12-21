@@ -27,10 +27,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'  // k8s readiness/liveness probe
     implementation 'com.fasterxml.jackson.core:jackson-databind'
-    // OCI Object Storage (API-USER-1/2). OCI SDK 3.x의 HTTP 구현을 명시한다.
-    implementation platform('com.oracle.oci.sdk:oci-java-sdk-bom:3.105.0')
-    implementation 'com.oracle.oci.sdk:oci-java-sdk-objectstorage'
-    runtimeOnly 'com.oracle.oci.sdk:oci-java-sdk-common-httpclient-jersey3'
+    // 프로필 전용 Cloudflare R2 (S3 호환 API). 동기 HTTP 클라이언트만 포함한다.
+    implementation platform('software.amazon.awssdk:bom:2.46.7')
+    implementation('software.amazon.awssdk:s3') {
+        exclude group: 'software.amazon.awssdk', module: 'apache-client'
+        exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+    }
+    implementation 'software.amazon.awssdk:url-connection-client'
     implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.12.6'
