@@ -27,7 +27,7 @@ start_be() {
   be=$(docker run -d --pull=never --network "container:$db" \
     -e DB_URL="jdbc:postgresql://127.0.0.1:5432/$database" -e DB_USERNAME=postgres \
     -e JWT_SECRET=isolated-jobs-migration-test-only-000000 -e INTERNAL_API_KEY=test \
-    -e LOCATION_SEED_ENABLED=false -e JOBS_POSTGRES_NOTIFY=false -e JPA_DDL_AUTO="$ddl" \
+    -e LOCATION_SEED_ENABLED=true -e JOBS_POSTGRES_NOTIFY=false -e JPA_DDL_AUTO="$ddl" \
     -e GEOCODE_PROVIDER=stub -e EXCHANGE_RATE_PROVIDER=stub "$image")
   for ((i=0; i<90; i++)); do
     if [[ $(docker inspect -f '{{.State.Running}}' "$be") == false ]]; then
@@ -71,6 +71,12 @@ BEGIN
     END IF;
     IF (SELECT count(*) FROM flyway_schema_history WHERE version = '2' AND success) <> 1 THEN
         RAISE EXCEPTION 'Expected a single successful V2 migration';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM countries n JOIN cities c ON c.country_id = n.country_id
+        WHERE n.country_id = 'TW' AND n.name_ko = '대만' AND c.name_ko = '타이베이'
+    ) THEN
+        RAISE EXCEPTION 'Expected Taiwan and Taipei after seeding';
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM pg_index WHERE indrelid = 'refresh_tokens'::regclass

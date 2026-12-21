@@ -36,9 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 눌렀을 때 한 번 부르는 접두어 검색 하나다. 세 API 모두 페이지네이션이 없고 결과 전체를 내린다.
  *
  * <p><b>언어.</b> 응답의 표시명은 {@link LocationLanguage}(요청 {@code Accept-Language}에서 컨트롤러가
- * 정한다)를 따르고, 이름 매칭은 언어와 무관하게 한국어·영문 검색 키를 모두 본다 — 명세 §언어 정책
- * "검색 입력 언어와 응답 표시 언어는 별개이며, 등록된 다국어 이름·별칭을 검색한 뒤 응답 언어에 맞는
- * 표시명을 반환한다". 그래서 {@code countryName=Japan}도 {@code countryName=일본}과 같은 국가다.
+ * 정한다)를 따른다. 한국어·영어 정식명을 모두 검색하므로 {@code countryName=Japan}과
+ * {@code countryName=일본}은 같은 국가를 가리킨다.
  *
  * <p>이름 비교는 적재 시 만든 검색 키({@code SearchKeys.normalize}: 발음 부호 제거·소문자화·공백과
  * 구분자 제거)로 하므로 영문 대소문자와 공백을 구분하지 않는다(명세 "영문 대소문자를 구분하지 않는다").
@@ -61,6 +60,15 @@ public class LocationQueryService implements DestinationReader {
     /** 코스 생성에는 검색용 접두어나 사진용 대체 도시를 허용하지 않는다. */
     @Override
     public Optional<Destination> findDestination(String countryName, String cityName) {
+        return findExactDestination(countryName, cityName, null);
+    }
+
+    /** 취향 추천도 코스와 같은 국가·도시 쌍을 검증하고, 응답 언어에 맞춘 정식명을 반환한다. */
+    public Optional<Destination> resolveRecommendation(String countryName, String cityName, LocationLanguage language) {
+        return findExactDestination(countryName, cityName, language);
+    }
+
+    private Optional<Destination> findExactDestination(String countryName, String cityName, LocationLanguage language) {
         String countryKey = SearchKeys.normalize(countryName);
         String cityKey = SearchKeys.normalize(cityName);
         if (countryKey.isEmpty() || countryKey.length() > MAX_KEYWORD_LENGTH
@@ -73,6 +81,9 @@ public class LocationQueryService implements DestinationReader {
                     country.getCountryId(), cityKey, PageRequest.of(0, 2));
             if (cities.size() != 1) return Optional.empty();
             CityEntity city = cities.getFirst();
+            if (language != null) {
+                return Optional.of(new Destination(country.displayName(language), city.displayName(language)));
+            }
             return Optional.of(new Destination(
                     countryKey.equals(country.getSearchName()) ? country.getNameKo() : country.getNameEn(),
                     cityKey.equals(city.getSearchName()) ? city.getNameKo() : city.getNameEn()));

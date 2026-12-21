@@ -3,17 +3,24 @@ package com.soma.yeolo.location.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soma.yeolo.location.domain.LikePatterns;
+import com.soma.yeolo.location.domain.LocationLanguage;
 import com.soma.yeolo.location.entity.CityEntity;
 import com.soma.yeolo.location.entity.CountryEntity;
 import com.soma.yeolo.location.repository.CityImageRepository;
 import com.soma.yeolo.location.repository.CityRepository;
 import com.soma.yeolo.location.repository.CountryRepository;
+import com.soma.yeolo.tasteprofile.TasteAnalysisFixture;
+import com.soma.yeolo.tasteprofile.service.RecommendationPolicy;
+import com.soma.yeolo.tasteprofile.service.TasteProfileAssembler;
 import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -91,10 +98,56 @@ class LocationSeedLoaderTest {
     }
 
     @Test
+    void 영문_추천은_코스에_쓸_정식명으로_저장하고_잘못된_조합은_이유까지_교체한다() throws Exception {
+        loader.run(null);
+        var locations = new LocationQueryService(countryRepository, cityRepository);
+        var assembler = new TasteProfileAssembler(new RecommendationPolicy(locations));
+        var analysis = TasteAnalysisFixture.valid();
+        var city = (ObjectNode) analysis.summary().get("recommendCity");
+        city.put("countryName", "Taiwan").put("cityName", "Taipei");
+        var saved = assembler.toDomain(UUID.randomUUID(), analysis.tasteProfile(), analysis.summary());
+        var result = new ObjectMapper().readTree(saved.summaryJson()).path("recommendCity");
+        assertThat(result.path("countryName").asText()).isEqualTo("대만");
+        assertThat(result.path("cityName").asText()).isEqualTo("타이베이");
+        assertThat(result.path("reason")).isEqualTo(city.path("reason"));
+        assertThat(city.path("cityName").asText()).isEqualTo("Taipei");
+        assertThat(locations.findDestination(result.path("countryName").asText(),
+                result.path("cityName").asText())).isPresent();
+
+        city.put("countryName", "중국");
+        assertThat(locations.resolveRecommendation("중국", "Taipei", LocationLanguage.KO)).isEmpty();
+        assertThat(locations.resolveRecommendation("대만", "타이베", LocationLanguage.KO)).isEmpty();
+        saved = assembler.toDomain(UUID.randomUUID(), analysis.tasteProfile(), analysis.summary());
+        result = new ObjectMapper().readTree(saved.summaryJson()).path("recommendCity");
+        assertThat(result.path("reason")).isNotEqualTo(city.path("reason"));
+        assertThat(locations.findDestination(result.path("countryName").asText(),
+                result.path("cityName").asText())).isPresent();
+    }
+
+    @Test
+    void 정식명만_검색하고_등록된_국가와_도시_조합만_허용한다() {
+        loader.run(null);
+        var service = new LocationQueryService(countryRepository, cityRepository);
+        assertThat(service.listCities("taiwan", LocationLanguage.KO).cities())
+                .extracting("cityName").contains("타이베이", "타이중", "가오슝", "타이난");
+        assertThat(service.search("타이완", LocationLanguage.KO).results()).isEmpty();
+        assertThat(service.search("타이페이", LocationLanguage.KO).results()).isEmpty();
+        assertThat(service.resolveRecommendation("타이완", "타이베이", LocationLanguage.KO)).isEmpty();
+        assertThat(service.resolveRecommendation("대만", "Taipei City", LocationLanguage.KO)).isEmpty();
+        assertThat(service.findDestination("미국", "LA")).isEmpty();
+        assertThat(service.findDestination("USA", "뉴욕")).isEmpty();
+        assertThat(service.findDestination("미국", "로스앤젤레스")).isPresent();
+        assertThat(service.findDestination("일본", "보라카이")).isEmpty();
+        assertThat(service.findDestination("인도네시아", "발리")).isPresent();
+        assertThat(service.findDestination("필리핀", "보라카이")).isPresent();
+        assertThat(service.findDestination("일본", "유후인")).isPresent();
+    }
+
+    @Test
     void 커밋된_데이터셋이_그대로_적재된다() {
         loader.run(null);
 
-        assertThat(countryRepository.count()).isEqualTo(195);
+        assertThat(countryRepository.count()).isEqualTo(203);
         assertThat(cityRepository.count()).isEqualTo(citiesFile().rows().size()).isGreaterThan(5_000);
     }
 
@@ -113,7 +166,7 @@ class LocationSeedLoaderTest {
         assertThat(service.findDestination("Vatican City", "Vatican City")).isPresent();
         assertThat(service.findDestination("일본", "서울")).isEmpty();
         assertThat(service.findDestination("일본", "도쿄역")).isEmpty();
-        assertThat(service.findDestination("대만", "타이베이")).isEmpty();
+        assertThat(service.findDestination("대만", "타이베이")).isPresent();
         assertThat(service.findDestination("중국", "타이베이")).isEmpty();
     }
 
@@ -256,7 +309,7 @@ class LocationSeedLoaderTest {
 
         loader.run(null);
 
-        assertThat(countryRepository.count()).isEqualTo(195);
+        assertThat(countryRepository.count()).isEqualTo(203);
         Long stale = jdbc.queryForObject(
                 "select count(*) from cities where country_name_ko = ?", Long.class, "낡은국가명");
         assertThat(stale).isZero();

@@ -8,9 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.type.LogicalType;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.location.domain.LocationLanguage;
 import com.soma.yeolo.tasteprofile.domain.SourceType;
 import com.soma.yeolo.tasteprofile.domain.TasteProfile;
 import com.soma.yeolo.tasteprofile.dto.TasteSummaryResponse;
@@ -18,11 +20,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /** API-AI-1 결과가 코스 생성과 취향 조회 양쪽에서 사용 가능한지 확인하고 원본 JSON을 보존한다. */
 @Component
+@RequiredArgsConstructor
 public class TasteProfileAssembler {
+    private final RecommendationPolicy recommendations;
 
     private static final Set<String> PACES = Set.of(
             "slow_stay", "balanced", "dense_schedule", "spontaneous", "long_stay");
@@ -47,7 +52,7 @@ public class TasteProfileAssembler {
         if (profile == null || !profile.isObject() || summary == null || !summary.isObject()) {
             throw new BusinessException(ErrorCode.AI_ANALYSIS_ERROR);
         }
-        validateSummary(summary);
+        summary = validateSummary(summary);
         validateScores(profile.path("travelPurpose"), "relaxation", "sightseeing", "culturalExperience", "gourmet",
                 "natureExploration", "activity", "shopping", "festivalEvent", "wellness", "selfDevelopment");
         validateScores(profile.path("preferredLocationType"), "bigCity", "smallTownAlley", "natureHinterland",
@@ -97,7 +102,7 @@ public class TasteProfileAssembler {
         }
     }
 
-    private void validateSummary(JsonNode summary) {
+    private JsonNode validateSummary(JsonNode summary) {
         TasteSummaryResponse result;
         try {
             result = SUMMARY_MAPPER.treeToValue(summary, TasteSummaryResponse.class);
@@ -118,6 +123,17 @@ public class TasteProfileAssembler {
                 throw new BusinessException(ErrorCode.AI_ANALYSIS_ERROR);
             }
         }
+        var resolved = recommendations.resolve(city, LocationLanguage.KO);
+        if (resolved.equals(city)) {
+            return summary;
+        }
+        JsonNode copy = summary.deepCopy();
+        ObjectNode recommendation = (ObjectNode) copy.get("recommendCity");
+        recommendation.put("countryName", resolved.countryName());
+        recommendation.put("cityName", resolved.cityName());
+        recommendation.put("reason", resolved.reason());
+        recommendation.remove("imageUrl");
+        return copy;
     }
 
     private boolean blank(String value) {

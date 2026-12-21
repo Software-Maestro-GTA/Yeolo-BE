@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soma.yeolo.consent.dto.PhotoConsentRequest;
 import com.soma.yeolo.consent.service.PhotoAnalysisConsentService;
 import com.soma.yeolo.course.CourseResultFixture;
@@ -48,6 +49,8 @@ import java.util.function.Consumer;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Answers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -114,6 +117,32 @@ class JobStreamsTest {
     private String result(MvcResult result) throws Exception {
         result.getAsyncResult(5000);
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void 미등록_국가명으로_도시_목록을_요청하면_404를_반환한다() throws Exception {
+        mvc.perform(get("/api/locations/cities").param("countryName", "타이완"))
+                .andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ko,대만,타이베이", "en,Taiwan,Taipei"})
+    void 영문_접두어를_검색하고_응답_그대로_코스를_생성해_저장한다(String language, String country, String city) throws Exception {
+        var search = mvc.perform(get("/api/locations/search").param("keyword", "taipe")
+                        .header("Authorization", bearer).header("Accept-Language", language))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.results[0].countryName").value(country))
+                .andExpect(jsonPath("$.data.results[0].cities[0].cityName").value(city))
+                .andReturn();
+        var match = new ObjectMapper().readTree(search.getResponse().getContentAsByteArray()).at("/data/results/0");
+        String body = BODY.replace("대한민국", match.get("countryName").asText())
+                .replace("제주", match.at("/cities/0/cityName").asText());
+        when(ai.generateCourse(any(), any())).thenReturn(CourseResultFixture.valid()
+                .put("destinationCountry", country).put("destinationCity", city));
+        assertThat(result(stream(start(COURSES, id.toString(), body)))).contains("event:complete");
+        var saved = courses.findByUserIdOrderByCreatedAtDesc(userId).getFirst();
+        assertThat(saved.getDestinationCountry()).isEqualTo(country);
+        assertThat(saved.getDestinationCity()).isEqualTo(city);
     }
 
     @Test
@@ -323,13 +352,27 @@ class JobStreamsTest {
         when(taste.analyzeBehavior(any(), any())).thenAnswer(call -> {
             Consumer<Progress> progress = call.getArgument(1);
             progress.accept(new Progress("SUMMARY", "요약 중"));
-            return TasteAnalysisFixture.valid();
+            var analysis = TasteAnalysisFixture.valid();
+            ((ObjectNode) analysis.summary().get("recommendCity"))
+                    .put("countryName", "Taiwan").put("cityName", "Taipei");
+            return analysis;
         });
         var start = result(stream(start(TASTE, id.toString(), body)));
         var saved = profiles.findFirstByUserIdOrderByUpdatedAtDesc(userId).orElseThrow();
         assertThat(saved.getSummary()).contains("분석 결과 원문");
         mvc.perform(get("/api/users/me/taste-profile").header("Authorization", bearer))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.intro").value("분석 결과 원문"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.intro").value("분석 결과 원문"))
+                .andExpect(jsonPath("$.data.recommendCity.countryName").value("대만"))
+                .andExpect(jsonPath("$.data.recommendCity.cityName").value("타이베이"));
+        mvc.perform(get("/api/users/me/taste-profile").header("Authorization", bearer)
+                        .header("Accept-Language", "en"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recommendCity.countryName").value("Taiwan"))
+                .andExpect(jsonPath("$.data.recommendCity.cityName").value("Taipei"));
+        mvc.perform(get("/api/locations/cities").param("countryName", "Taiwan")
+                        .header("Authorization", bearer).header("Accept-Language", "en"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cities[*].cityName", Matchers.hasItem("Taipei")));
         assertThat(start).contains("요약 중", "tasteProfileId", saved.getId().toString())
                 .doesNotContain("분석 결과 원문", "sourceType", "photo0");
         String replay = result(stream(start(TASTE, id.toString(), body)));

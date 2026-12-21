@@ -54,20 +54,20 @@ class LocationDatasetContractTest {
             LocationSeedLoader.CITY_COLUMNS, LocationSeedLoader.CITY_COLUMNS);
 
     @Test
-    void 회원국과_두_옵서버_모두_소속_도시가_있고_수도와_사진이_유효하다() {
+    void 회원국과_두_옵서버_및_추가_여행지역_모두_소속_도시가_있고_수도와_사진이_유효하다() {
         var codes = countries.stream().map(row -> row[COUNTRY_ID]).toList();
-        assertThat(codes).hasSize(195).doesNotHaveDuplicates().containsExactly("""
+        assertThat(codes).hasSize(203).doesNotHaveDuplicates().containsExactly("""
                 AD AE AF AG AL AM AO AR AT AU AZ
                 BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ
                 CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ
                 DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FR
-                GA GB GD GE GH GM GN GQ GR GT GW GY HN HR HT HU
+                GA GB GD GE GH GM GN GQ GR GT GU GW GY HK HN HR HT HU
                 ID IE IL IN IQ IR IS IT JM JO JP
                 KE KG KH KI KM KN KP KR KW KZ LA LB LC LI LK LR LS LT LU LV LY
-                MA MC MD ME MG MH MK ML MM MN MR MT MU MV MW MX MY MZ
-                NA NE NG NI NL NO NP NR NZ OM PA PE PG PH PK PL PS PT PW PY
+                MA MC MD ME MG MH MK ML MM MN MO MP MR MT MU MV MW MX MY MZ
+                NA NC NE NG NI NL NO NP NR NZ OM PA PE PF PG PH PK PL PR PS PT PW PY
                 QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ
-                TD TG TH TJ TL TM TN TO TR TT TV TZ UA UG US UY UZ
+                TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ
                 VA VC VE VN VU WS YE ZA ZM ZW
                 """.strip().split("\\s+"));
         assertThat(cities.stream().map(row -> row[CITY_COUNTRY_ID]).distinct().toList())

@@ -4,10 +4,11 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.location.domain.LocationLanguage;
 import com.soma.yeolo.location.service.LocationImageReader;
 import com.soma.yeolo.tasteprofile.domain.SavedTasteProfile;
-import com.soma.yeolo.tasteprofile.dto.TasteSummaryResponse;
 import com.soma.yeolo.tasteprofile.dto.TasteSummaryResponse.RecommendCity;
+import com.soma.yeolo.tasteprofile.dto.TasteSummaryResponse;
 import com.soma.yeolo.tasteprofile.service.port.TasteProfileRepository;
 import java.util.List;
 import java.util.UUID;
@@ -37,8 +38,9 @@ public class MyTasteProfileService {
 
     private final TasteProfileRepository tasteProfileRepository;
     private final LocationImageReader locationImageReader;
+    private final RecommendationPolicy recommendations;
 
-    public TasteSummaryResponse getMyTasteProfile(UUID userId) {
+    public TasteSummaryResponse getMyTasteProfile(UUID userId, LocationLanguage language) {
         SavedTasteProfile saved = tasteProfileRepository.findLatestByUserId(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.TASTE_PROFILE_NOT_FOUND));
         if (saved.summaryJson() == null || saved.summaryJson().isBlank()) {
@@ -47,13 +49,12 @@ public class MyTasteProfileService {
             throw new BusinessException(ErrorCode.TASTE_PROFILE_NOT_FOUND);
         }
         TasteSummaryResponse summary = parseSummary(saved.summaryJson());
-        return summary.withRecommendCity(withImage(summary.recommendCity()));
+        return summary.withRecommendCity(withImage(recommendations.resolve(summary.recommendCity(), language)));
     }
 
     private RecommendCity withImage(RecommendCity city) {
-        if (city == null) {
-            // AI 가 추천 도시를 비워 보낸 경우. 명세상 객체가 있어야 하므로 빈 값으로 채워 내린다.
-            return new RecommendCity("", "", "", "");
+        if (city.cityName().isBlank()) {
+            return city;
         }
         String imageUrl = locationImageReader.findCityImageUrl(city.countryName(), city.cityName())
                 .orElse("");

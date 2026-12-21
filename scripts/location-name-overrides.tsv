@@ -65,3 +65,46 @@ PS	팔레스타인	Palestine	유엔 비회원 옵서버 국가
 1799471	하이둥	Haidong	중국 도시 표기
 1583518	지안	Dĩ An	국가명 중복 표기 제거
 2428394	마오	Mao	국가명 중복 표기 제거
+# 추가 여행 지역과 주요 목적지. 이름은 앱 검색과 코스 생성 양쪽에서 동일하게 사용한다.
+TW	대만	Taiwan
+HK	홍콩	Hong Kong
+MO	마카오	Macau
+GU	괌	Guam
+MP	북마리아나 제도	Northern Mariana Islands
+PR	푸에르토리코	Puerto Rico
+PF	프랑스령 폴리네시아	French Polynesia
+NC	뉴칼레도니아	New Caledonia
+1668341	타이베이	Taipei
+12908892	신베이	New Taipei City
+1668399	타이중	Taichung
+1673820	가오슝	Kaohsiung
+1668355	타이난	Tainan
+6696918	타오위안	Taoyuan
+1675151	신주	Hsinchu
+1678228	지룽	Keelung
+1679136	장화	Changhua
+1678836	자이	Chiayi
+1674199	이란시	Yilan
+1674504	화롄	Hualien
+1668295	타이둥	Taitung
+1672228	마궁	Magong
+1671566	난터우	Nantou
+1671971	먀오리	Miaoli
+1819729	홍콩	Hong Kong
+1821274	마카오	Macau
+4044012	하갓냐	Hagåtña
+4038659	타무닝	Tamuning
+4043909	데데도	Dededo
+7828758	사이판	Saipan
+4568127	산후안	San Juan
+4566880	폰세	Ponce
+4562831	바야몬	Bayamón
+4033936	파페에테	Papeete
+10295377	보라보라	Bora Bora
+2139521	누메아	Nouméa
+1650534	발리	Bali
+7302402	보라카이	Boracay
+8604580	유후인	Yufuin
+1863357	하코네	Hakone
+2130531	비에이	Biei
+1639002	쿠타	Kuta

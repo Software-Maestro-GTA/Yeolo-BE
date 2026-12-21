@@ -2,10 +2,15 @@ package com.soma.yeolo.tasteprofile.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.location.domain.LocationLanguage;
+import com.soma.yeolo.location.service.DestinationReader.Destination;
 import com.soma.yeolo.location.service.LocationImageReader;
+import com.soma.yeolo.location.service.LocationQueryService;
 import com.soma.yeolo.tasteprofile.domain.SavedTasteProfile;
 import com.soma.yeolo.tasteprofile.domain.SourceType;
 import com.soma.yeolo.tasteprofile.domain.TasteProfile;
@@ -13,9 +18,11 @@ import com.soma.yeolo.tasteprofile.dto.TasteSummaryResponse;
 import com.soma.yeolo.tasteprofile.service.port.TasteProfileRepository;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /** API-PREF-4 (2026-10 개정) — 응답은 요약 객체이고, 추천 도시 사진은 BE 가 채운다. */
@@ -68,16 +75,39 @@ class MyTasteProfileServiceTest {
 
     private final FakeTasteProfileRepository repository = new FakeTasteProfileRepository();
     private final FakeLocationImageReader cityImages = new FakeLocationImageReader();
-    private final MyTasteProfileService service = new MyTasteProfileService(repository, cityImages);
+    private final LocationQueryService locations = mock(LocationQueryService.class);
+    private final MyTasteProfileService service = new MyTasteProfileService(
+            repository, cityImages, new RecommendationPolicy(locations));
 
     private SavedTasteProfile saved(UUID userId, String summaryJson) {
         return new SavedTasteProfile(UUID.randomUUID(), userId, SourceType.BEHAVIOR,
                 Instant.parse("2026-10-01T00:00:00Z"), "{\"travelPaceDensity\":\"balanced\"}", summaryJson);
     }
 
+    @BeforeEach
+    void registerDestinations() {
+        for (String city : List.of("오사카", "도쿄")) {
+            when(locations.resolveRecommendation("일본", city, LocationLanguage.KO))
+                    .thenReturn(Optional.of(new Destination("일본", city)));
+        }
+    }
+
+    @Test
+    void 예전에_저장된_영문명도_조회할_때_정식명으로_사진을_찾는다() {
+        UUID userId = UUID.randomUUID();
+        repository.stored = saved(userId, SUMMARY_JSON.replace("일본", "Taiwan").replace("오사카", "Taipei"));
+        when(locations.resolveRecommendation("Taiwan", "Taipei", LocationLanguage.KO))
+                .thenReturn(Optional.of(new Destination("대만", "타이베이")));
+        cityImages.images.put("대만/타이베이", "taipei.jpg");
+        var city = service.getMyTasteProfile(userId, LocationLanguage.KO).recommendCity();
+        assertThat(city.countryName()).isEqualTo("대만");
+        assertThat(city.cityName()).isEqualTo("타이베이");
+        assertThat(city.imageUrl()).isEqualTo("taipei.jpg");
+    }
+
     @Test
     void 저장된_프로필이_없으면_404_예외를_던진다() {
-        assertThatThrownBy(() -> service.getMyTasteProfile(UUID.randomUUID()))
+        assertThatThrownBy(() -> service.getMyTasteProfile(UUID.randomUUID(), LocationLanguage.KO))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.TASTE_PROFILE_NOT_FOUND);
     }
@@ -88,7 +118,7 @@ class MyTasteProfileServiceTest {
         repository.stored = saved(userId, SUMMARY_JSON);
         cityImages.images.put("일본/오사카", "https://cdn.example.com/locations/cities/1853909.jpg");
 
-        TasteSummaryResponse response = service.getMyTasteProfile(userId);
+        TasteSummaryResponse response = service.getMyTasteProfile(userId, LocationLanguage.KO);
 
         assertThat(response.intro()).isEqualTo("느긋한 미식 여행자");
         assertThat(response.hashtags()).containsExactly("#미식", "#느긋");
@@ -111,7 +141,7 @@ class MyTasteProfileServiceTest {
         UUID userId = UUID.randomUUID();
         repository.stored = saved(userId, SUMMARY_JSON);
 
-        assertThat(service.getMyTasteProfile(userId).recommendCity().imageUrl()).isEmpty();
+        assertThat(service.getMyTasteProfile(userId, LocationLanguage.KO).recommendCity().imageUrl()).isEmpty();
     }
 
     /** 개정 전 응답 형태(tasteProfile 래퍼·8개 영역 지표)는 더 이상 나가지 않는다 — 타입이 계약이다. */
@@ -120,7 +150,7 @@ class MyTasteProfileServiceTest {
         UUID userId = UUID.randomUUID();
         repository.stored = saved(userId, SUMMARY_JSON);
 
-        TasteSummaryResponse response = service.getMyTasteProfile(userId);
+        TasteSummaryResponse response = service.getMyTasteProfile(userId, LocationLanguage.KO);
 
         assertThat(response.toString()).doesNotContain("travelPaceDensity", "tasteProfile", "extraFromAi");
     }
@@ -134,7 +164,7 @@ class MyTasteProfileServiceTest {
         UUID userId = UUID.randomUUID();
         repository.stored = saved(userId, null);
 
-        assertThatThrownBy(() -> service.getMyTasteProfile(userId))
+        assertThatThrownBy(() -> service.getMyTasteProfile(userId, LocationLanguage.KO))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.TASTE_PROFILE_NOT_FOUND);
     }
@@ -144,7 +174,7 @@ class MyTasteProfileServiceTest {
         UUID userId = UUID.randomUUID();
         repository.stored = saved(userId, "{\"intro\":\"요약\",\"recommendCity\":{\"countryName\":\"일본\",\"cityName\":\"도쿄\"}}");
 
-        TasteSummaryResponse response = service.getMyTasteProfile(userId);
+        TasteSummaryResponse response = service.getMyTasteProfile(userId, LocationLanguage.KO);
 
         assertThat(response.hashtags()).isEmpty();
         assertThat(response.types()).isEmpty();
@@ -156,7 +186,7 @@ class MyTasteProfileServiceTest {
         UUID userId = UUID.randomUUID();
         repository.stored = saved(userId, "{not json");
 
-        assertThatThrownBy(() -> service.getMyTasteProfile(userId))
+        assertThatThrownBy(() -> service.getMyTasteProfile(userId, LocationLanguage.KO))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.INTERNAL_ERROR);
     }

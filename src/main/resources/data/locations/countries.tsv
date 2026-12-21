@@ -1,4 +1,4 @@
-#version	un195-geonames-20261217
+#version	travel-geonames-20261221-v1
 # countryId	nameKo	nameEn	capitalCityId	currencyCode	currencySymbol
 AD	안도라	Andorra	3041563	EUR	€
 AE	아랍에미리트	United Arab Emirates	292968	AED	AED
@@ -69,8 +69,10 @@ GN	기니	Guinea	2422465	GNF	FG
 GQ	적도 기니	Equatorial Guinea	12226438	XAF	FCFA
 GR	그리스	Greece	264371	EUR	€
 GT	과테말라	Guatemala	3598132	GTQ	Q
+GU	괌	Guam	4044012	USD	$
 GW	기니비사우	Guinea-Bissau	2374775	XOF	F CFA
 GY	가이아나	Guyana	3378644	GYD	$
+HK	홍콩	Hong Kong	1819729	HKD	$
 HN	온두라스	Honduras	3600949	HNL	L
 HR	크로아티아	Croatia	3186886	EUR	€
 HT	아이티	Haiti	3718426	HTG	HTG
@@ -117,6 +119,8 @@ MK	북마케도니아	North Macedonia	785842	MKD	MKD
 ML	말리	Mali	2460596	XOF	F CFA
 MM	미얀마	Myanmar (Burma)	6611854	MMK	K
 MN	몽골	Mongolia	2028462	MNT	₮
+MO	마카오	Macau	1821274	MOP	MOP
+MP	북마리아나 제도	Northern Mariana Islands	7828758	USD	$
 MR	모리타니	Mauritania	2377450	MRU	MRU
 MT	몰타	Malta	2562305	EUR	€
 MU	모리셔스	Mauritius	934154	MUR	Rs
@@ -126,6 +130,7 @@ MX	멕시코	Mexico	3530597	MXN	$
 MY	말레이시아	Malaysia	1735161	MYR	RM
 MZ	모잠비크	Mozambique	1040652	MZN	MZN
 NA	나미비아	Namibia	3352136	NAD	$
+NC	뉴칼레도니아	New Caledonia	2139521	XPF	CFPF
 NE	니제르	Niger	2440485	XOF	F CFA
 NG	나이지리아	Nigeria	2352778	NGN	₦
 NI	니카라과	Nicaragua	3617763	NIO	C$
@@ -137,10 +142,12 @@ NZ	뉴질랜드	New Zealand	2179537	NZD	$
 OM	오만	Oman	287286	OMR	OMR
 PA	파나마	Panama	3703443	PAB	PAB
 PE	페루	Peru	3936456	PEN	PEN
+PF	프랑스령 폴리네시아	French Polynesia	4033936	XPF	CFPF
 PG	파푸아뉴기니	Papua New Guinea	2088122	PGK	PGK
 PH	필리핀	Philippines	1701668	PHP	₱
 PK	파키스탄	Pakistan	1176615	PKR	Rs
 PL	폴란드	Poland	756135	PLN	zł
+PR	푸에르토리코	Puerto Rico	4568127	USD	$
 PS	팔레스타인	Palestine		ILS	₪
 PT	포르투갈	Portugal	2267057	EUR	€
 PW	팔라우	Palau	8063361	USD	$
@@ -179,6 +186,7 @@ TO	통가	Tonga	4032402	TOP	T$
 TR	튀르키예	Türkiye	323786	TRY	₺
 TT	트리니다드 토바고	Trinidad & Tobago	3573890	TTD	$
 TV	투발루	Tuvalu	2110394	AUD	$
+TW	대만	Taiwan	1668341	TWD	NT$
 TZ	탄자니아	Tanzania	160196	TZS	TZS
 UA	우크라이나	Ukraine	703448	UAH	₴
 UG	우간다	Uganda	232422	UGX	UGX

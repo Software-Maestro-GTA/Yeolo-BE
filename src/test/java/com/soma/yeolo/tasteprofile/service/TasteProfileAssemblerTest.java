@@ -2,22 +2,39 @@ package com.soma.yeolo.tasteprofile.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.location.domain.LocationLanguage;
+import com.soma.yeolo.location.service.DestinationReader.Destination;
+import com.soma.yeolo.location.service.LocationQueryService;
 import com.soma.yeolo.tasteprofile.TasteAnalysisFixture;
 import com.soma.yeolo.tasteprofile.domain.SourceType;
 import com.soma.yeolo.tasteprofile.domain.TasteProfile;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class TasteProfileAssemblerTest {
 
-    private final TasteProfileAssembler assembler = new TasteProfileAssembler();
+    private final LocationQueryService locations = mock(LocationQueryService.class);
+    private final TasteProfileAssembler assembler = new TasteProfileAssembler(new RecommendationPolicy(locations));
+
+    @BeforeEach
+    void registerDestinations() {
+        for (String city : List.of("오사카", "도쿄")) {
+            when(locations.resolveRecommendation("일본", city, LocationLanguage.KO))
+                    .thenReturn(Optional.of(new Destination("일본", city)));
+        }
+    }
 
     @Test
     void AI_결과의_상위분류를_추출하고_원본JSON을_보존한다() throws Exception {
