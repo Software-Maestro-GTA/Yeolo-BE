@@ -5,8 +5,8 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * API-AI-1의 location. Google 역지오코딩의 formatted_address와 주소 types를 각각
- * placeName과 placeTypes에 담는다. 주소 유형이 없어도 분석할 수 있다.
+ * API-AI-1의 location. 확인된 시설명과 유형을 쓰고, 모호하면 주소와 행정구역 유형만 사용한다.
+ * 주소 유형이 없어도 방문 시각과 장소 분포는 분석할 수 있다.
  */
 public record GeoLocation(
         String country,
