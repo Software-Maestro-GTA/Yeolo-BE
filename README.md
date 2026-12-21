@@ -34,6 +34,27 @@ DB와 AI가 준비되면 BE가 시작되고 세 서비스의 상태 검사가 �
 - `docker compose stop`으로 중지하고 `docker compose up -d --wait`로 다시 시작합니다.
   PostgreSQL과 AI 코스 이력은 각각 Docker 볼륨에 남습니다. `down -v`는 이 데이터를 삭제합니다.
 
+## 사진 취향 분석의 Google 역지오코딩
+
+`GEOCODE_PROVIDER=google`이면 대표 사진 최대 20장의 위치를 조회한다. 각 좌표의 한 응답에서
+주소 결과 전체와 주변 시설을 대조한다. 시설 후보가 모호하면 주소만 남기고 업종은 취향 근거에서 뺀다.
+같은 격자는 첫 사진의 원래 좌표로 한 번만 조회하고, 각 사진의 촬영 시각과 ID는 유지한다.
+별도 Places 조회나 보충 요청은 하지 않는다.
+
+- 시설 내부에 있는 경우를 우선하고, 주소 결과와 이름이 일치하는 주변 시설을 다음으로 검토한다.
+  이름 근거가 약한 근접 후보는 바로 옆 15m 이내 또는 주변 10m 이내에서 하나만 남을 때 사용한다.
+  주변 시설로 판별할 수 없으면 주소 결과 자체에 시설명과 같은 업종이 함께 있는지도 확인한다.
+- 조회가 끝난 자리에 다음 좌표를 넣고 입력 순서대로 결과를 합친다. 일시적인 통신 오류나 Google 서버
+  오류가 난 격자는 제외하고 유효한 사진이 5장 이상이면 분석을 계속한다. 동의 철회, 인증 오류,
+  할당량 초과, 작업 기한 만료 시에는 후속 전송을 중단한다.
+
+| 환경 변수 | 기본값 | 동작 |
+| --- | --- | --- |
+| `GEOCODE_GOOGLE_ADDRESS_DESCRIPTORS_ENABLED` | `true` | `false`로 설정하면 주변 시설 요청을 끄고 기본 주소 결과만 분석한다. |
+| `GEOCODE_GOOGLE_MAX_CONCURRENCY_PER_JOB` | `4` | 분석당 동시 조회 수. 1~4 범위에서 지정한다. |
+| `GEOCODE_GOOGLE_MAX_CONCURRENCY_GLOBAL` | `16` | BE 인스턴스 하나에서 동시에 처리할 Google 조회 수. |
+| `GEOCODE_GOOGLE_CACHE_GRID_DECIMALS` | `4` | 위도 약 11m 격자로 캐시한다. 기존 3자리보다 인접 시설을 구분하기 쉬워지며 캐시 적중률은 낮아질 수 있다. |
+
 ## Lightsail 운영 환경
 
 [compose.prod.yaml](compose.prod.yaml)은 `yeolo-prod` 전용이다. 로컬은 계속 `bash scripts/dev.sh`를
