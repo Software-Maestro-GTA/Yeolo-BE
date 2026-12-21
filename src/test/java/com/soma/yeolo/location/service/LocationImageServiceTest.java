@@ -55,6 +55,36 @@ class LocationImageServiceTest {
     }
 
     @Test
+    void 코스는_등록된_도시_사진을_사용한다() {
+        when(countryRepository.findByAnySearchName("일본")).thenReturn(Optional.of(JAPAN));
+        when(cityRepository.findByCountryIdAndAnySearchName("JP", "도쿄", FIRST))
+                .thenReturn(List.of(city("1850147", "도쿄", "Tokyo")));
+        when(cityImageRepository.findById("1850147")).thenReturn(Optional.of(image("1850147")));
+
+        assertThat(service(BASE_URL + "/").findDestinationCover("일본", "도쿄"))
+                .contains(BASE_URL + "/locations/cities/1850147.jpg");
+    }
+
+    @Test
+    void 코스는_사진이_없는_도시에_수도_대신_공통_표지를_사용한다() {
+        when(countryRepository.findByAnySearchName("일본")).thenReturn(Optional.of(JAPAN));
+        when(cityRepository.findByCountryIdAndAnySearchName("JP", "노베오카", FIRST))
+                .thenReturn(List.of(city("1855476", "노베오카", "Nobeoka")));
+
+        assertThat(service(BASE_URL).findDestinationCover("일본", "노베오카"))
+                .contains(BASE_URL + "/locations/cover.jpg");
+        assertThat(service(BASE_URL).findDestinationCover("미등록", "도쿄"))
+                .contains(BASE_URL + "/locations/cover.jpg");
+        verify(cityImageRepository, never()).findById("1850147");
+    }
+
+    @Test
+    void 코스는_공개_주소가_없으면_조회도_하지_않는다() {
+        assertThat(service("").findDestinationCover("일본", "도쿄")).isEmpty();
+        verifyNoInteractions(countryRepository, cityRepository, cityImageRepository);
+    }
+
+    @Test
     void 도시_사진이_있으면_base_url과_합쳐_돌려준다() {
         when(countryRepository.findByAnySearchName("일본")).thenReturn(Optional.of(JAPAN));
         when(cityRepository.findByCountryIdAndAnySearchName("JP", "오사카", FIRST))

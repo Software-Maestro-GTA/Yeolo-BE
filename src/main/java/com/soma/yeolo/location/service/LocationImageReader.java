@@ -3,9 +3,7 @@ package com.soma.yeolo.location.service;
 import java.util.Optional;
 
 /**
- * 국가명·도시명으로 대표 사진 URL 을 찾는 포트. 취향 요약의 추천 도시(API-PREF-4
- * {@code recommendCity.imageUrl}, #98)와 코스 대표 이미지 폴백({@code CourseCoverImageResolver} —
- * 코스 목록 API-COURSE-3·공유 미리보기 API-SHARE-2, #109)이 쓴다.
+ * 취향 요약의 추천 도시(API-PREF-4)에 사용할 사진을 찾는다. 코스 표지는 {@link DestinationCoverReader}가 담당한다.
  *
  * <p>폴백 순서는 도시 사진(완전 일치 → 접두어 일치 → 옛 행정 접미사를 뗀 키로 다시: "부산광역시"도 "부산"을 찾는다) →
  * 그 나라 수도 사진 → 그 나라에서 사진이 있는 최다 인구 도시 → 빈 값이다. 이름은 한국어·영문 어느 쪽이든

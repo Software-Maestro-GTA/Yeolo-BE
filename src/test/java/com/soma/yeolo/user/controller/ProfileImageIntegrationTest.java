@@ -14,16 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.oracle.bmc.objectstorage.ObjectStorage;
-import com.oracle.bmc.objectstorage.model.Bucket;
-import com.oracle.bmc.objectstorage.model.ListObjects;
-import com.oracle.bmc.objectstorage.model.ObjectSummary;
-import com.oracle.bmc.objectstorage.requests.DeleteObjectRequest;
-import com.oracle.bmc.objectstorage.requests.GetObjectRequest;
-import com.oracle.bmc.objectstorage.requests.PutObjectRequest;
-import com.oracle.bmc.objectstorage.responses.GetBucketResponse;
-import com.oracle.bmc.objectstorage.responses.GetObjectResponse;
-import com.oracle.bmc.objectstorage.responses.ListObjectsResponse;
 import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.auth.service.RefreshTokenService;
 import com.soma.yeolo.user.domain.Provider;
@@ -39,13 +29,23 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:profileImages;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-        "profile-image.provider=oci", "profile-image.max-bytes=5242880",
-        "profile-image.oci.namespace=ns", "profile-image.oci.bucket=profiles",
-        "profile-image.oci.base-url=https://api.test", "profile-image.oci.key-prefix=photos",
-        "profile-image.oci.auth=instance-principal", "profile-image.oci.region=ap-seoul-1"
+        "profile-image.provider=r2", "profile-image.max-bytes=5242880",
+        "profile-image.r2.account-id=0123456789abcdef0123456789abcdef", "profile-image.r2.bucket=profiles",
+        "profile-image.r2.base-url=https://api.test", "profile-image.r2.key-prefix=photos",
+        "profile-image.r2.private-confirmed=true", "profile-image.r2.access-key-id=test", "profile-image.r2.secret-access-key=test"
 })
 @AutoConfigureMockMvc
 class ProfileImageIntegrationTest {
@@ -53,35 +53,32 @@ class ProfileImageIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
     @Autowired RefreshTokenService sessions;
-    @TestBean ObjectStorage objectStorage;
+    @TestBean S3Client objectStorage;
 
-    static ObjectStorage objectStorage() {
-        var client = mock(ObjectStorage.class);
-        when(client.getBucket(any())).thenReturn(GetBucketResponse.builder().bucket(Bucket.builder()
-                .publicAccessType(Bucket.PublicAccessType.NoPublicAccess)
-                .versioning(Bucket.Versioning.Disabled).build()).build());
-        return client;
+    static S3Client objectStorage() {
+        return mock(S3Client.class);
     }
 
     @Test
     void onlyCurrentPhotoIsPublicAndWithdrawalPurgesAllPhotos() throws Exception {
         var objects = new HashMap<String, byte[]>();
-        when(objectStorage.putObject(any())).thenAnswer(call -> {
+        when(objectStorage.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenAnswer(call -> {
             PutObjectRequest put = call.getArgument(0);
-            objects.put(put.getObjectName(), put.getPutObjectBody().readAllBytes());
+            RequestBody body = call.getArgument(1);
+            objects.put(put.key(), body.contentStreamProvider().newStream().readAllBytes());
             return null;
         });
-        when(objectStorage.getObject(any())).thenAnswer(call -> {
+        when(objectStorage.getObject(any(GetObjectRequest.class))).thenAnswer(call -> {
             GetObjectRequest get = call.getArgument(0);
-            return GetObjectResponse.builder()
-                    .inputStream(new ByteArrayInputStream(objects.get(get.getObjectName()))).build();
+            return new ResponseInputStream<>(GetObjectResponse.builder().build(),
+                    new ByteArrayInputStream(objects.get(get.key())));
         });
-        when(objectStorage.listObjects(any())).thenAnswer(call -> ListObjectsResponse.builder()
-                .listObjects(ListObjects.builder().objects(objects.keySet().stream()
-                        .map(key -> ObjectSummary.builder().name(key).build()).toList()).build()).build());
-        when(objectStorage.deleteObject(any())).thenAnswer(call -> {
+        when(objectStorage.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(call ->
+                ListObjectsV2Response.builder().isTruncated(false).contents(objects.keySet().stream()
+                        .map(key -> S3Object.builder().key(key).build()).toList()).build());
+        when(objectStorage.deleteObject(any(DeleteObjectRequest.class))).thenAnswer(call -> {
             DeleteObjectRequest delete = call.getArgument(0);
-            objects.remove(delete.getObjectName());
+            objects.remove(delete.key());
             return null;
         });
 
@@ -99,7 +96,7 @@ class ProfileImageIntegrationTest {
         mvc.perform(get(second)).andExpect(status().isOk());
         mvc.perform(delete("/api/users/me").header("Authorization", bearer)).andExpect(status().isOk());
         mvc.perform(get(second)).andExpect(status().isNotFound());
-        verify(objectStorage, times(2)).getObject(any());
+        verify(objectStorage, times(2)).getObject(any(GetObjectRequest.class));
         assertThat(objects).isEmpty();
     }
 

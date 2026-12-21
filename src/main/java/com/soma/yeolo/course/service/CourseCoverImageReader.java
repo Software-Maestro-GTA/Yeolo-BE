@@ -13,7 +13,7 @@ import java.util.function.Function;
 @FunctionalInterface
 public interface CourseCoverImageReader {
 
-    /** 코스 하나의 대표 이미지 URL. 저장값이 없고 목적지 도시 사진도 없으면 null. */
+    /** 코스 하나의 대표 이미지 URL. 저장값이 없고 공개 사진 주소도 설정하지 않았으면 null. */
     String resolve(SavedCourse course);
 
     /**

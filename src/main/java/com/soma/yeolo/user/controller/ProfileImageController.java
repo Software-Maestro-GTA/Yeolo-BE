@@ -1,7 +1,7 @@
 package com.soma.yeolo.user.controller;
 
-import com.soma.yeolo.user.client.OciProfileImageProperties;
-import com.soma.yeolo.user.client.OciProfileImageStorage;
+import com.soma.yeolo.user.client.R2ProfileImageProperties;
+import com.soma.yeolo.user.client.R2ProfileImageStorage;
 import com.soma.yeolo.user.repository.UserRepository;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -17,15 +17,15 @@ import org.springframework.web.bind.annotation.RestController;
 /** 계정의 현재 사진만 제공한다. 임의의 버킷 키나 교체 전 URL은 허용하지 않는다. */
 @RestController
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "profile-image.provider", havingValue = "oci")
+@ConditionalOnProperty(name = "profile-image.provider", havingValue = "r2")
 public class ProfileImageController {
 
     private static final Pattern FILE_NAME = Pattern.compile(
             "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}[.](jpg|png|webp)");
 
     private final UserRepository users;
-    private final OciProfileImageProperties properties;
-    private final OciProfileImageStorage storage;
+    private final R2ProfileImageProperties properties;
+    private final R2ProfileImageStorage storage;
 
     @GetMapping("/api/profile-images/{userId}/{fileName}")
     public ResponseEntity<byte[]> get(@PathVariable UUID userId, @PathVariable String fileName) {

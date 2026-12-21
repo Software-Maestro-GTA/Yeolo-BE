@@ -167,6 +167,20 @@ class LocationSeedLoaderTest {
     }
 
     @Test
+    void 배포용_목록에서_실제_도시_경로와_공통_표지를_구분한다() {
+        loader.run(null);
+        var service = new LocationImageService(countryRepository, cityRepository, cityImageRepository,
+                new LocationImageProperties("https://images.example/"));
+
+        assertThat(service.findDestinationCover("대한민국", "서울"))
+                .contains("https://images.example/locations/cities/1835848.jpg");
+        assertThat(service.findDestinationCover("Japan", "Tokyo"))
+                .contains("https://images.example/locations/cities/1850147.jpg");
+        assertThat(service.findDestinationCover("일본", "미등록도시"))
+                .contains("https://images.example/locations/cover.jpg");
+    }
+
+    @Test
     void 도시_사진은_객체_키를_사용하고_빈_버전으로_교체해도_국가와_도시는_유지한다() {
         loader.run(null);
         var bundled = parseResource("data/locations/city_images.tsv", 4);
@@ -180,9 +194,9 @@ class LocationSeedLoaderTest {
         writer.replace(countries, false, null, false, images, true);
         assertThat(cityImageRepository.count()).isOne();
         var service = new LocationImageService(countryRepository, cityRepository, cityImageRepository,
-                new LocationImageProperties("https://storage.example/n/ns/b/cities/o/"));
+                new LocationImageProperties("https://images.example/"));
         assertThat(service.findCityImageUrl("일본", "도쿄"))
-                .contains("https://storage.example/n/ns/b/cities/o/locations/cities/1850147.jpg");
+                .contains("https://images.example/locations/cities/1850147.jpg");
 
         var empty = LocationSeedFile.parse(new ByteArrayInputStream("""
                 #version\ttest-empty

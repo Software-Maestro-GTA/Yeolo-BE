@@ -24,6 +24,9 @@ jobs:
       - name: Test production release isolation and rollback
         run: python3 -B scripts/test_deploy.py
 
+      - name: Test offline city image recovery
+        run: python3 -B scripts/test_location_images.py
+
       - name: Set up JDK 25 LTS
         uses: actions/setup-java@v5
         with:

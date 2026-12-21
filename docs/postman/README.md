@@ -133,7 +133,7 @@ FE → BE 요청에 `X-Client-Platform: {{platform}}`을 추가합니다.
 
 ### 프로필 사진 확인 (API-USER-1)
 
-[OCI 프로필 저장소](../../README.md#프로필-사진용-oci-object-storage)를 설정한 테스트 서버에서
+[R2 프로필 저장소](../../README.md#프로필-사진용-cloudflare-r2)를 설정한 테스트 서버에서
 로그인 후 `PATCH /api/users/me/profile`의 multipart `profileImage`에 사진을 첨부합니다.
 `data.user.profileImageUrl`을 인증 없이 GET하면 현재 사진의 바이트와 이미지 Content-Type이 반환됩니다.
 다시 업로드하면 URL이 바뀌며 이전 URL은 404입니다. 기본 로컬 스텁은 이미지를 저장하지 않습니다.
