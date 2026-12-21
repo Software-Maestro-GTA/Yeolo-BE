@@ -44,6 +44,8 @@ application-local.yaml
 !application-local.properties.example
 .env
 .env.local
+.oci/
+*.pem
 docs
 
 ### Claude Code (개인 로컬 설정은 커밋 금지) ###
@@ -53,8 +55,16 @@ docs
 # 검증 루프 훅의 상태 파일 (.claude/hooks/README.md)
 .claude/.loop-state/
 
+# 로컬 하네스 작업 기록
+/progress.md
+/log.md
+
 # Postman 컬렉션은 저장소에 두지 않는다 (2026-10-18). 로컬 export 는 유지하되 커밋하지 않는다.
 docs/postman/*.postman_collection.json
 
 # macOS Finder 메타데이터
 .DS_Store
+
+# Production Compose runtime files
+/env/*.env
+/.env.prod

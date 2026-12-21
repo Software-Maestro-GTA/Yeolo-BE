@@ -1,12 +1,8 @@
 # 명세 인덱스 (BE 관점)
 
-`specs/`(submodule, `Yeolo-SPEC`)의 문서 중 **이번 스프린트 BE 작업에 필요한 것**을 정리한
-빠른 참조표입니다. 코드 작성 전 해당 명세를 반드시 읽으세요.
+`.agents/Yeolo-SPEC/` 서브모듈에 고정된 BE 관련 명세를 찾기 위한 문서입니다. 코드 작성 전 관련 명세 원문을 읽으세요. 날짜가 붙은 개정 기록은 당시 명세와 구현을 설명합니다.
 
-> ⚠️ `specs/domain-specs/domain.md` 인덱스의 링크는 ID↔파일명이 어긋나 있습니다.
-> 아래 표의 **파일 경로가 정확**합니다.
-
-## API 명세 (`specs/api-specs/`)
+## API 명세 (`.agents/Yeolo-SPEC/api-specs/`)
 
 ### FE ↔ BE (구현 대상)
 | API ID | 파일 | Method · Endpoint | 이슈 |
@@ -19,10 +15,13 @@
 | API-AUTH-2 | `API-AUTH-2.md` | `POST /api/auth/apple` — Apple OAuth 로그인 | #66 |
 | API-AUTH-3 | `API-AUTH-3.md` | `POST /api/auth/refresh` — 토큰 재발급 | #78 |
 | API-AUTH-4 | `API-AUTH-4.md` | `POST /api/auth/logout` — 로그아웃 | #26 |
+| API-AUTH-5 | [GTA](https://app.notion.com/p/4391d7341cda8160ad97ef3280fc0f75) | `POST /api/auth/logout-all` — 전체 기기 로그아웃 | P1 |
 | API-COURSE-1 | `API-COURSE-1.md` | `POST /api/courses` — 여행 코스 생성(SSE) | #6, #54 |
 | API-COURSE-2 | `API-COURSE-2.md` | `GET /api/courses/{courseId}` — 여행 코스 조회 | #1 |
 | API-COURSE-3 | `API-COURSE-3.md` | `GET /api/courses` — 여행 코스 목록 조회 | #1 |
 | API-COURSE-4 | `API-COURSE-4.md` | `DELETE /api/courses/{courseId}` — 여행 코스 삭제 | #52, #78 |
+| API-JOB-1 | [GTA](https://app.notion.com/p/4281d7341cda81039d1ac40b47b76b37) | `GET /api/users/me/taste-profile/analysis/{jobId}/events` — 취향 분석 재연결 | P0 |
+| API-JOB-2 | [GTA](https://app.notion.com/p/4301d7341cda813283def0c96c7f512b) | `GET /api/courses/generation/{jobId}/events` — 코스 생성 재연결 | P0 |
 | API-LOC-1 | `API-LOC-1.md` | `GET /api/locations/countries` — 국가 전체 목록 조회 | #46, #97 |
 | API-LOC-2 | `API-LOC-2.md` | `GET /api/locations/cities` — 국가별 도시 전체 목록 조회 | #46, #97 |
 | API-LOC-3 | `API-LOC-3.md` | `GET /api/locations/search` — 국가·도시 키워드 검색 | #97 |
@@ -45,6 +44,63 @@
 | API-USER-2 | `API-USER-2.md` | `DELETE /api/users/me` — 회원탈퇴 | #78 |
 | API-USER-3 | `API-USER-3.md` | `GET /api/users/me/language` — 내 언어 설정 조회 | #99 |
 | API-USER-4 | `API-USER-4.md` | `POST /api/users/me/language` — 내 언어 설정 변경 | #99 |
+
+## 2026-12-17 앱 버전과 인증 오류
+
+[GTA API 명세](https://app.notion.com/p/3911d7341cda808c812deeeb162ac88d)의 FE → BE API 중 공유 미리보기(API-SHARE-2)를 제외한 31개 API에서 지원이 끝난 앱에 HTTP 426을 반환한다.
+[API-AUTH-3 확장](https://app.notion.com/p/9f9c5d76f41e4b8f873708cc73fe9738)에 따라 보호 API와 갱신의 HTTP 401에 확인된 세션 오류 코드를 담는다.
+[최소 버전과 헤더 호환 규칙](../README.md#앱-최소-지원-버전) 및 [오류 코드](../README.md#세션-종료-사유)를 참고한다.
+
+## 2026-12-17 앱·웹 독립 세션 (API-AUTH-1~5, API-USER-2)
+
+고정 명세 이후 개정된 GTA의 [Google](https://app.notion.com/p/3911d7341cda8031852cc468840dad85)·[Apple](https://app.notion.com/p/c91d4b21118a40c29dca8c4090f88c29) 로그인, [토큰 재발급](https://app.notion.com/p/9f9c5d76f41e4b8f873708cc73fe9738), [현재 로그아웃](https://app.notion.com/p/3296a32f4fc348f1bbd1429b299fbdc4), [전체 로그아웃](https://app.notion.com/p/4391d7341cda8160ad97ef3280fc0f75), [회원탈퇴](https://app.notion.com/p/722e73f1778d4cb6950db02d5c36a973)를 적용한다.
+
+- `X-Client-Platform: {platform}`에 `ios`, `android`, `web` 중 하나를 보낸다. 누락·미지원 400은 두 로그인 API에서 검사한다. 나머지 요청은 검증된 JWT로 계정과 세션을 결정한다.
+- 재발급은 본문의 `refreshToken`을 우선하고 값이 없으면 Bearer를 사용한다. 회전은 세션별로 직렬화하고 같은 토큰 재사용은 401로 거절한다.
+- 기존 로그아웃의 선택 본문에 `refreshToken`이 있어도 Access Token의 세션만 종료한다. 전체 기기 로그아웃은 본문 없이 호출해도 되며 동일 계정의 모든 세션을 종료한다. 탈퇴 실패 시 계정과 세션 모두 롤백한다.
+- [전환 및 설정](../README.md#앱과-웹의-oauth-로그인)과 [세션 저장 및 검증](architecture.md#3-인증-oauth2--jwt)을 참고한다.
+
+## 2026-12-17 국가별 목적지 검증 (API-LOC-1/2/3, API-COURSE-1)
+
+- [국가·도시 데이터셋](location-dataset.md)을 UN 회원국 193개국과 비회원 옵서버 2개국으로 한정한다. 각 국가에 소속 도시가 하나 이상 있고, 도시명은 국가 안에서 한국어·영어로 각각 하나의 도시를 식별해야 한다.
+- 코스 생성은 등록된 국가와 그 나라의 도시를 정규화해 완전 일치로 확인한다. 미등록·불일치·중복은 새 작업을 등록하거나 AI를 호출하기 전에 400으로 거절한다. 기존 작업의 동일 키·동일 요청 재구독은 보존한다.
+- AI 응답의 목적지·시작일·일수가 요청과 다르면 저장하지 않는다. 이 검증은 코스 조건을 대상으로 하며 각 방문지의 좌표는 조회하지 않는다.
+
+## 2026-12-17 코스 상세의 일차별 지도 (API-COURSE-2)
+
+- 공항(`AIRPORT`, `공항`)은 일정과 개별 길찾기에 유지한다. 일차별 마커와 대체 경로에서만 제외하고, 방문 번호를 다시 매기지 않는다. 공항만 있는 날은 `mapImageUrl`이 `null`이며 대체 경로도 생략한다.
+- 상세 조회 시 일차별 방문 순서에 맞춰 Google Place ID를 `place_id:` 마커로 지정하고 HTTPS 지도 URL을 서명한다. 좌표 조회나 이미지 사전 요청은 하지 않으며 코스에는 이미지와 URL을 저장하지 않는다.
+- [정적 지도 설정](../README.md#코스-상세의-일차별-지도-설정-선택)이 빠졌거나 공항을 제외한 장소가 하루 15개를 넘는 등 URL을 만들 수 없으면 해당 일자의 `mapImageUrl`만 `null`로 응답한다. 다음 상세 조회에서 URL을 다시 구성한다. 앱은 일정을 유지하고 표시할 장소가 있으면 Google 지도 링크를 제공한다.
+
+## 2026-12-16 P0 작업과 일정 저장
+
+[GTA API 명세서](https://app.notion.com/p/3911d7341cda808c812deeeb162ac88d)의 최신 계약을 적용한다. 아래 날짜별 기록은 당시의 동작이다.
+
+- API-COURSE-1·PREF-3은 FE가 생성한 UUID를 `Idempotency-Key`에 받는다. 같은 사용자의 동일 키에 요청 종류와 정규화한 본문 해시가 같으면 기존 작업을 구독한다. 키가 충돌하면 409와 `data: null`, 다른 키로 같은 종류를 실행 중이면 409와 `JOB_ALREADY_RUNNING` 및 기존 작업 ID를 반환한다. 키가 없는 구버전은 기존 단일 연결만 지원한다.
+- API-JOB-1·2는 작업을 다시 실행하지 않는다. 작업의 최신 진행 상태와 후속 이벤트, 또는 종료 후 24시간 이내의 최종 이벤트를 전달한다. AI 진행 메시지는 실시간 중계하고 결과 저장 후 공개 완료 이벤트에는 결과 ID만 보낸다.
+- API-AI-2와 API-COURSE-2의 `place.placeId`는 Google Place ID다. 좌표 조회나 장소 UUID 매핑 없이 일정에 그대로 저장한다. 기존 코스가 없는 출시 전 기준으로 데이터 변환은 없다.
+- API-PREF-3은 중복을 제외하고 최대 20건을 선별한 뒤 역지오코딩만 사용한다. API-AI-1에 원본 좌표를 보내지 않고, 유효 사진이 5장 미만이면 사진 부족 오류로 종료한다.
+
+### P0 리뷰 후 적용한 처리 규칙
+
+- 코스 생성의 `totalDays`는 양의 JSON 정수로 받는다. 소수나 문자열은 해시 계산 전에 HTTP 400으로 거절한다. 예산은 소수를 허용한다.
+- 같은 작업에서 `step`과 `message`가 모두 같은 진행 정보는 처음 한 번 전송한다. 어느 한쪽이 바뀐 새 조합은 즉시 전송한다. 재구독자는 최신 진행 상태를 한 번 받는다.
+- 사진 분석 도중 동의를 철회하거나 탈퇴하면 해당 분석을 종료한다. 추가 역지오코딩과 AI 전송 전, 결과 저장 시에 자격을 다시 확인한다. 재동의해도 기존 작업은 재개하지 않는다.
+- 코스의 요청 기간·일차·방문지, 취향의 필수 항목과 조회용 요약을 검증한다. 검증에 실패하면 결과를 저장하지 않고 오류만 기록한다.
+- 대기열을 포함한 실행 기한이 지나면 워커와 외부 요청을 중단한다. 구버전 요청에도 같은 제한을 적용한다. PostgreSQL 알림은 작업 커밋 후 별도 스레드에서 발행하고 장애가 나면 DB 재조회로 복구한다.
+
+### 배포 전 확인
+
+1. BE 기동 시 [Flyway V1](../src/main/resources/db/migration/V1__create_jobs.sql)이 `jobs`와 `RUNNING` 전용 유일 인덱스를 자동으로 적용한다. 기존 DB는 대상 스키마와 DDL 권한을 확인하고, 같은 사용자·종류에 실행 중인 작업이 여러 건이면 먼저 상태를 확인한다. [적용 및 검증 방법](../README.md#jobs-테이블과-flyway)을 참고한다.
+2. 기본 실행 제한은 코스와 취향 각각 9분이다. `JOBS_COURSE_TIMEOUT`과 `JOBS_TASTE_TIMEOUT`으로 조정한다. 연결 종료만으로 작업이 취소되지는 않는다.
+3. PostgreSQL 알림을 위해 인스턴스별 DB 연결 한 개를 유지한다. 세션이 유지되는 연결을 사용한다. 알림 연결이 끊기면 5초마다 최신 상태를 확인한다. 이때 중간 단계 일부는 건너뛸 수 있다. 단일 인스턴스에서 알림을 끄려면 `JOBS_POSTGRES_NOTIFY=false`를 사용한다.
+
+## 2026-12-01 코스 상세 응답 필드 개정
+
+Yeolo-SPEC `123e44d`에 맞춰 API-COURSE-2의 `place.googlePlaceId`를 `place.placeId`로 바꿨다.
+응답 값은 Google Maps에 전달하는 Google Place ID이며, 식별자를 확인할 수 없으면 `null`이다.
+저장된 일정 JSON의 `placeId`는 내부 UUID다. 조회 시 `places`에서 Google Place ID를 찾아 응답을 구성한다.
+기존 일정에 유효한 `googlePlaceId`가 남아 있으면 그 값을 우선 사용한다.
 
 ## 2026-11-05 명세 개정 반영 (pin `0bd2d08` → `a816a75`)
 
@@ -69,17 +125,12 @@ SPEC `a816a75`("header app version 및 myrealtrip api 서버 분리 api 추가")
 MRT-3/4 의 `reviewScore`는 명세가 "string, number 또는 null — 현재 Client 타입 유지"라 공급자 값을 타입 그대로 넘긴다
 (`Object`, String 또는 Number 만). 모든 쿼리 파라미터는 문자열로 받아 `MyRealTripRequests`가 엄격히 해석한다(정수는
 소수·문자열 거부, 날짜는 `YYYY-MM-DD` 만). `imageUrl`·`totalCount` 미제공은 생략이 아니라 명시적 `null` 이다.
-**미해소 명세 모순 — 401 문구.** API-MRT-1~7 은 401 본문을 `"인증이 필요합니다."`로 적었는데, 보호 리소스 전체의 401 은
-`RestAuthenticationEntryPoint` 한 곳에서 `"인증이 필요하거나 토큰이 만료되었습니다."`로 나간다(다른 API 명세와 같은 문구).
-MRT 만 바꾸면 FE 가 엔드포인트별로 두 문구를 알아야 하므로 **일단 공통 문구를 유지**했고, 명세 쪽을 공통 문구로
-맞출지 MRT 전용 문구를 둘지는 명세 담당(사용자) 확인 대기다.
+MRT 보호 요청도 공통 인증 정책을 따른다. 세션 사유는 `data.code`로 구분한다.
+
 **선행 조건:** 파트너 API 는 등록된 공인 IP 에서만 호출을 받는다. BE 송신 IP(NAT) 등록은 인프라 담당이며
 미등록이면 파트너 401/403 → BE 502 로 드러난다.
 
-**2. FE→BE 전 API 의 공통 요청 헤더에 `X-App-Version: {appVersion}`이 추가됐다(#130).** 명세는 헤더의 존재만
-정하고 서버의 용도는 정하지 않았다. BE 는 **선택 헤더**로 받아 접근 로그(`RequestLoggingFilter`의 진입 줄
-`app=`)에만 남긴다 — 없다고 거절하면 구버전 앱·Postman 요청이 끊기고, 강제 업데이트 판정은 별도 요구사항이다.
-기존 24개 문서의 diff 는 이 헤더 한 줄뿐이며 요청·응답 필드 변경은 없다.
+**2. 앱 버전 헤더 도입(#130).** 당시 접근 로그에 기록했던 `X-App-Version`은 2026-12-17부터 앱 최소 버전 검사에도 사용한다.
 
 ## 2026-10-25 명세 개정 반영 (pin `5a3d421` → `0bd2d08`)
 
@@ -130,7 +181,10 @@ SPEC 커밋 `3d7b0f9`("UI/UX 변경에 따른 API 수정")의 변경과 BE 대�
   확인한다.
 - **API-LOC-1/2/3 JSON vs 본문** — 본문은 `countryId`·`cityId`·`country`·`city`를 언급하지만 JSON
   스키마는 `countryName`·`cityName`만 있다. 기존 관례대로 **JSON 스키마를 계약**으로 본다.
-- **`recommendCity.imageUrl` 출처(명세 미규정)** — Pixabay에서 빌드 스크립트로 내려받아 S3에 저장한다.
+- **`profileImageUrl` 제공 방식(API-USER-1, API-SHARE-2)** — 직접 업로드한 프로필 사진은 비공개 OCI 버킷에 저장한다.
+  로그인 전 공유 미리보기를 위해 BE의 `GET /api/profile-images/{userId}/{fileName}`에서 현재 사진만 제공한다.
+  교체·탈퇴로 무효가 된 URL은 404다. 제공자 사진 URL에는 이 경로를 적용하지 않는다.
+- **`recommendCity.imageUrl` 출처(명세 미규정)** — Pixabay에서 빌드 스크립트로 내려받아 선택적으로 OCI에 저장한다.
   Wikidata P18은 84%가 저작자 표시 필수라 출처 필드 없이는 쓸 수 없어 기각했다. 출처 필드는 API에
   두지 않는다(사용자 결정). 상세는 #97.
 - **`totalCost`의 통화(명세 미규정)** — AI 는 목적지와 무관하게 **원화**로 준다(AI 팀 확인, 2026-10-14).
@@ -204,13 +258,12 @@ Error Codes에 `401: 인증 실패`가 있었다.
 보내도 그대로 200이라 FE가 어느 쪽으로 구현했든 깨지지 않는다. 반대로 인증 필수로 만들면 로그인
 전 화면에서 지역을 훑어볼 수 없다. (구현 근거는 `SecurityConfig`의 `/api/locations/**` 주석)
 
-**Notion 원본에도 반영 완료**되어 모순은 해소됐다. `specs/api-specs/API-LOC-2.md`에서도
+**Notion 원본에도 반영 완료**되어 모순은 해소됐다. `.agents/Yeolo-SPEC/api-specs/API-LOC-2.md`에서도
 `Authorization` 헤더와 `401`이 빠져 있어(SPEC 저장소 PR #1) 원본·명세·구현 셋이 일치한다.
 
-> **주의 — pin 선택 시:** `specs/`는 Notion에서 `sync_notion_specs.py`가 **생성**하는 산출물이다.
+> **주의 — pin 선택 시:** Yeolo-SPEC 명세는 `sync_notion_specs.py`가 Notion에서 생성한다.
 > 과거 동기화 커밋 `eedd7ba`(2026-08-03)는 **Notion의 LOC-2 수정보다 이전**이라 401이 남아 있었다.
-> 따라서 "동기화 커밋 = 최신 Notion"이 항상 성립하지는 않는다. 현재 pin은 `3d7b0f9`(2026-10-14)이며 LOC-2
-> 수정이 반영돼 있다.
+> 따라서 "동기화 커밋 = 최신 Notion"이 항상 성립하지는 않는다. `3d7b0f9`(2026-10-14)에는 LOC-2 수정이 반영됐다.
 
 ## 2026-08-13 명세 개정 반영 (pin `7d5d6b4` → `e54d9bb`)
 
@@ -254,32 +307,39 @@ SPEC 저장소 갱신으로 ID 체계가 바뀌었다. 옛 문서·이슈에서 
 
 `API-FB-3`(설문 성향분석)은 현행 명세에 대응 문서가 없다 — 스코프 밖.
 
-## 도메인 명세 (`specs/domain-specs/`) — JPA 엔티티의 근거
+## 도메인 명세 (`.agents/Yeolo-SPEC/domain-specs/`)
 | DOM ID | 파일 | 도메인 | 쓰이는 작업 |
 | :--- | :--- | :--- | :--- |
-| DOM-1 | `DOM-1.md` | 성향 정보 (Taste Profile) | #5 |
-| DOM-2 | `DOM-2.md` | 코스 정보 (Course Recommendation) | #6, #4, #1 |
-| DOM-3 | `DOM-3.md` | 사용자 정보 (User) | #3, #5, #2 |
-| DOM-5 | `DOM-5.md` | 이미지 메타데이터 전처리 (Image Metadata Preprocessing) | #2 |
-| DOM-6 | `DOM-6.md` | 여행 코스 친구 초대 프로세스 (공유 링크·접근 권한) | #49 |
+| DOM-1 | [DOM-1.md](../.agents/Yeolo-SPEC/domain-specs/DOM-1.md) | 사용자 정보 | #3, #5, #2 |
+| DOM-2 | [DOM-2.md](../.agents/Yeolo-SPEC/domain-specs/DOM-2.md) | 취향 정보 | #5 |
+| DOM-3 | [DOM-3.md](../.agents/Yeolo-SPEC/domain-specs/DOM-3.md) | 코스 정보 | #6, #4, #1 |
+| DOM-4 | [DOM-4.md](../.agents/Yeolo-SPEC/domain-specs/DOM-4.md) | 취향 분석 프로세스 | #2 |
+| DOM-5 | [DOM-5.md](../.agents/Yeolo-SPEC/domain-specs/DOM-5.md) | 코스 생성 프로세스 | #6 |
+| DOM-6 | [DOM-6.md](../.agents/Yeolo-SPEC/domain-specs/DOM-6.md) | 여행 코스 친구 초대 프로세스 | #49 |
 
-## 기능 명세 (`specs/functional-specs/`)
+## 기능 명세 (`.agents/Yeolo-SPEC/functional-specs/`)
 | FUN ID | 파일 | 기능 |
 | :--- | :--- | :--- |
-| FUN-1 | `FUN-1.md` | 동의 기반 행동 데이터 연동 및 여행 성향 분석 |
-| FUN-2 | `FUN-2.md` | AI 개인 맞춤형 여행 코스 생성 알고리즘 |
-| FUN-4 | `FUN-4.md` | 성향 분석 결과 프로필 저장 및 재사용 |
-| FUN-6 | `FUN-6.md` | 여행 조건 입력 및 코스 생성 요청 |
-| FUN-7 | `FUN-7.md` | 이전 생성 코스 목록 확인 |
+| FUN-1 | [FUN-1.md](../.agents/Yeolo-SPEC/functional-specs/FUN-1.md) | OAuth 로그인 및 세션 진입 처리 |
+| FUN-3 | [FUN-3.md](../.agents/Yeolo-SPEC/functional-specs/FUN-3.md) | 사진 데이터 분석 동의 관리 |
+| FUN-4 | [FUN-4.md](../.agents/Yeolo-SPEC/functional-specs/FUN-4.md) | 사진 기반 개인 취향 분석 |
+| FUN-5 | [FUN-5.md](../.agents/Yeolo-SPEC/functional-specs/FUN-5.md) | 취향 기반 여행 코스 생성 |
+| FUN-6 | [FUN-6.md](../.agents/Yeolo-SPEC/functional-specs/FUN-6.md) | 여행 코스 상세 타임라인 표시 |
+| FUN-7 | [FUN-7.md](../.agents/Yeolo-SPEC/functional-specs/FUN-7.md) | 코스 확인 화면 친구 초대 |
+| FUN-8 | [FUN-8.md](../.agents/Yeolo-SPEC/functional-specs/FUN-8.md) | MBTI 기반 여행 코스 생성 |
+| FUN-9 | [FUN-9.md](../.agents/Yeolo-SPEC/functional-specs/FUN-9.md) | 여행 코스 목록 조회 및 관리 |
 
-## 요구사항 (`specs/requirement-specs/`)
+## 요구사항 (`.agents/Yeolo-SPEC/requirement-specs/`)
 | REQ ID | 파일 | 요구사항 | 인수 기준 위치 |
 | :--- | :--- | :--- | :--- |
-| REQ-7 | `REQ-7.md` | AI 개인 맞춤형 여행 코스 생성 | 각 파일 내 Acceptance Criteria |
-| REQ-11 | `REQ-11.md` | Zero-Touch 개인 성향 분석 | 〃 |
+| REQ-3 | [REQ-3.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-3.md) | 개인 취향 분석 | 각 파일 내 인수 기준 |
+| REQ-4 | [REQ-4.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-4.md) | 취향 기반 여행 코스 생성 | 각 파일 내 인수 기준 |
+| REQ-7 | [REQ-7.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-7.md) | 여행 코스 목록 및 관리 | 각 파일 내 인수 기준 |
+| REQ-11 | [REQ-11.md](../.agents/Yeolo-SPEC/requirement-specs/REQ-11.md) | 마이페이지 | 각 파일 내 인수 기준 |
 
 ## 인덱스 원문
-- API 전체 목록: `specs/api-specs/api.md`
-- 도메인 전체 목록: `specs/domain-specs/domain.md`
-- 기능 전체 목록: `specs/functional-specs/functional.md`
-- 요구사항 전체 목록: `specs/requirement-specs/requirement.md`
+
+- [API 전체 목록](../.agents/Yeolo-SPEC/api-specs/api.md)
+- [도메인 전체 목록](../.agents/Yeolo-SPEC/domain-specs/domain.md)
+- [기능 전체 목록](../.agents/Yeolo-SPEC/functional-specs/functional.md)
+- [요구사항 전체 목록](../.agents/Yeolo-SPEC/requirement-specs/requirement.md)

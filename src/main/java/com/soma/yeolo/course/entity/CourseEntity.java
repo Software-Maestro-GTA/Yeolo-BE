@@ -22,7 +22,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * 코스 정보 (DOM-3). 목록·상세에 쓰이는 상위 정보는 컬럼으로 승격하고, 일자·방문지 전체는
- * {@code itinerary}(원본 JSON)로 보존한다.
+ * {@code itinerary} JSON에 보존한다. 장소 식별자는 Google Place ID다.
  *
  * <p>명세 개정(2026-10)으로 {@code recommendation_reason}은 매핑에서 뺐고(prod 컬럼은
  * {@code docs/ddl/courses.sql}로 정리) {@code total_cost}를 추가했다. {@code cover_image_url}은

@@ -2,7 +2,6 @@ package com.soma.yeolo.global.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
@@ -14,17 +13,18 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 public class SseTaskExecutorConfig {
 
     @Bean(name = "sseTaskExecutor")
-    public AsyncTaskExecutor sseTaskExecutor() {
+    public ThreadPoolTaskExecutor sseTaskExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        // 가상 스레드를 interrupt하면 대기 중인 java.net 소켓도 닫힌다. 동시 실행 한도는 유지한다.
+        executor.setVirtualThreads(true);
         executor.setCorePoolSize(4);
         executor.setMaxPoolSize(16);
         executor.setQueueCapacity(64);
-        executor.setThreadNamePrefix("sse-taste-");
+        executor.setThreadNamePrefix("sse-job-");
         // 종료 시 진행 중인 파이프라인(전처리 → AI 호출 → 저장)이 유실되지 않도록 완료를 기다린다.
         // 대기 상한은 파드 grace(90s) - preStop(15s) = 75s 안쪽으로 두되 graceful shutdown과 맞춘다.
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(60);
-        executor.initialize();
         return executor;
     }
 
@@ -37,11 +37,11 @@ public class SseTaskExecutorConfig {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
         // 전송이 TCP 백프레셔로 잠깐 막혀도 다른 스트림의 keepalive가 밀리지 않을 만큼은 둔다.
         scheduler.setPoolSize(4);
+        scheduler.setRemoveOnCancelPolicy(true);
         scheduler.setThreadNamePrefix("sse-heartbeat-");
         // 진행 중인 스트림은 워커 풀이 책임지므로, 종료 시 heartbeat는 기다리지 않고 끊는다.
         scheduler.setWaitForTasksToCompleteOnShutdown(false);
         scheduler.setDaemon(true);
-        scheduler.initialize();
         return scheduler;
     }
 }

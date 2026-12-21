@@ -15,10 +15,11 @@ import com.soma.yeolo.course.service.CourseQueryService;
 import com.soma.yeolo.global.config.SecurityConfig;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -45,13 +46,15 @@ class CourseQueryControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     @Test
     void 코스_목록_조회는_명세_메시지와_요약_필드로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         when(courseQueryService.getMyCourses(userId)).thenReturn(new CourseListResponse(List.of(
                 new CourseSummary(courseId.toString(), "제주 힐링 여행", "대한민국", "제주",
                         "https://cdn.example.com/cover.jpg",
@@ -88,7 +91,9 @@ class CourseQueryControllerTest {
     void 코스_삭제_성공시_200과_명세_봉투로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
 
         mockMvc.perform(delete("/api/courses/{courseId}", courseId)
                         .header("Authorization", "Bearer valid-token"))
@@ -104,7 +109,9 @@ class CourseQueryControllerTest {
     void 없는_코스_삭제는_404와_명세_메시지로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         doThrow(new BusinessException(ErrorCode.COURSE_NOT_FOUND))
                 .when(courseQueryService).deleteCourse(eq(userId), eq(courseId));
 
@@ -120,7 +127,9 @@ class CourseQueryControllerTest {
     void 타인_코스_삭제는_403과_명세_메시지로_응답한다() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         doThrow(new BusinessException(ErrorCode.COURSE_DELETE_ACCESS_DENIED))
                 .when(courseQueryService).deleteCourse(eq(userId), eq(courseId));
 

@@ -42,7 +42,7 @@ public class LocationSeedWriter {
             values (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String CITY_IMAGE_INSERT = """
-            insert into city_images (city_id, s3_key, source, source_id)
+            insert into city_images (city_id, object_key, source, source_id)
             values (?, ?, ?, ?)
             """;
 
@@ -154,7 +154,7 @@ public class LocationSeedWriter {
         }
         batchInsert(CITY_IMAGE_INSERT, rows, row -> {
             CityImageEntity image = CityImageEntity.of(row[0], row[1], row[2], row[3]);
-            return new Object[]{image.getCityId(), image.getS3Key(), image.getSource(), image.getSourceId()};
+            return new Object[]{image.getCityId(), image.getObjectKey(), image.getSource(), image.getSourceId()};
         });
         markSeeded(LocationSeedLoader.CITY_IMAGES, file.version());
         log.info("도시 사진 데이터 적재 완료: {}건 (version={})", rows.size(), file.version());

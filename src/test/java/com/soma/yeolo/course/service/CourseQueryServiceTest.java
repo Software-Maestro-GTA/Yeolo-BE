@@ -11,6 +11,7 @@ import com.soma.yeolo.course.dto.Itinerary;
 import com.soma.yeolo.course.service.port.CourseRepository;
 import com.soma.yeolo.course.service.port.CourseSharing;
 import com.soma.yeolo.course.client.ExchangeRateProperties;
+import com.soma.yeolo.course.client.GoogleStaticMap;
 import com.soma.yeolo.course.service.port.ExchangeRateProvider;
 import com.soma.yeolo.location.service.CountryCurrencyReader;
 import java.math.BigDecimal;
@@ -18,9 +19,6 @@ import java.time.Duration;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.location.service.LocationImageReader;
-import com.soma.yeolo.place.domain.Place;
-import com.soma.yeolo.place.domain.SavedPlace;
-import com.soma.yeolo.place.service.PlaceRegistry;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -154,34 +152,6 @@ class CourseQueryServiceTest {
         }
     }
 
-    /** 장소 레지스트리 fake: 내부 placeId → Google Place ID 매핑과, 역조회에 넘어온 식별자 묶음을 기록한다. */
-    private static final class FakePlaceRegistry implements PlaceRegistry {
-        private final Map<UUID, String> googleIds = new HashMap<>();
-        private final List<Collection<UUID>> lookups = new ArrayList<>();
-        private RuntimeException failure;
-
-        @Override
-        public SavedPlace register(Place place) {
-            throw new UnsupportedOperationException("조회 테스트에서는 등록을 사용하지 않는다.");
-        }
-
-
-        @Override
-        public Map<UUID, String> findGooglePlaceIds(Collection<UUID> placeIds) {
-            lookups.add(List.copyOf(placeIds));
-            if (failure != null) {
-                throw failure;
-            }
-            Map<UUID, String> result = new HashMap<>();
-            for (UUID placeId : placeIds) {
-                if (googleIds.containsKey(placeId)) {
-                    result.put(placeId, googleIds.get(placeId));
-                }
-            }
-            return result;
-        }
-    }
-
     private static final String GOOGLE_PLACE_ID = "ChIJN1t_tDeuEmsRUsoyG83frY4";
 
     private final FakeCourseRepository courses = new FakeCourseRepository();
@@ -189,13 +159,12 @@ class CourseQueryServiceTest {
     private final FakeLocationImageReader cityImages = new FakeLocationImageReader();
     private final FakeCountryCurrencyReader currencies = new FakeCountryCurrencyReader();
     private final FakeExchangeRateProvider exchangeRates = new FakeExchangeRateProvider();
-    private final FakePlaceRegistry places = new FakePlaceRegistry();
 
     private CourseQueryService service() {
         return new CourseQueryService(courses, sharing, new CourseCoverImageResolver(cityImages), currencies,
                 exchangeRates,
                 new ExchangeRateProperties("KRW", "stub", null, null, Duration.ZERO),
-                new ItineraryGooglePlaceIdMapper(places));
+                new GoogleStaticMap("", ""));
     }
 
     private SavedCourse course(UUID courseId, UUID userId, String title, String itineraryJson) {
@@ -327,56 +296,21 @@ class CourseQueryServiceTest {
         assertThat(response.course().itinerary().days()).hasSize(1);
     }
 
-    /** stop 의 placeId 는 저장된 내부 UUID 가 아니라 장소 테이블의 Google Place ID 로 내려간다(FE가 Google Maps 를 연다). */
     @Test
-    void 상세의_stop에_장소와_이동_정보를_명세_구조로_담는다() {
+    void 좌표나_지도_없이_방문지와_비용을_조회한다() {
         UUID me = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        UUID placeId = UUID.randomUUID();
-        places.googleIds.put(placeId, GOOGLE_PLACE_ID);
         courses.store.add(course(courseId, me, "내 코스", """
-                {"days":[{"day":1,"stops":[{"sequence":1,"stayMinutes":90,
+                {"days":[{"day":1,"date":"2026-08-01","stops":[{"sequence":1,"stayMinutes":90,
                   "memo":"일출","reason":"대표 명소","cost":5000,
-                  "place":{"placeId":"%s","placeName":"성산일출봉","category":"nature",
-                    "latitude":33.4581,"longitude":126.9425},
-                  "transportToNext":{"type":"driving","distance":12.5,"minutes":40,
-                    "cost":3000,"memo":"렌터카"}}]}]}
-                """.formatted(placeId)));
+                  "place":{"placeId":"%s","placeName":"성산일출봉","category":"NATURE"}}]}]}
+                """.formatted(GOOGLE_PLACE_ID)));
 
-        Itinerary.Stop stop = service().getCourse(me, courseId)
-                .course().itinerary().days().get(0).stops().get(0);
+        Itinerary.Day day = service().getCourse(me, courseId).course().itinerary().days().getFirst();
 
-        assertThat(stop.stayMinutes()).isEqualTo(90);
-        assertThat(stop.place().googlePlaceId()).isEqualTo(GOOGLE_PLACE_ID);
-        assertThat(places.lookups).containsExactly(List.of(placeId));
-        assertThat(stop.place().placeName()).isEqualTo("성산일출봉");
-        assertThat(stop.place().latitude()).isEqualTo(33.4581);
-        assertThat(stop.place().longitude()).isEqualTo(126.9425);
-        assertThat(stop.transportToNext().type()).isEqualTo("driving");
-        assertThat(stop.transportToNext().distance()).isEqualTo(12.5);
-        assertThat(stop.transportToNext().minutes()).isEqualTo(40);
-        assertThat(stop.transportToNext().cost()).isEqualTo(3000);
-        assertThat(stop.transportToNext().memo()).isEqualTo("렌터카");
-    }
-
-    /**
-     * 명세 개정으로 stop에 방문 비용({@code cost})이 생겼다(API-AI-2 → API-COURSE-2). 이동 비용
-     * ({@code transportToNext.cost})과 이름이 같아 서로 섞이기 쉬우므로, 두 값이 각자 자리에 실리는지
-     * 함께 확인한다.
-     */
-    @Test
-    void 상세의_stop에_방문_비용을_이동_비용과_구분해_담는다() {
-        UUID me = UUID.randomUUID();
-        UUID courseId = UUID.randomUUID();
-        courses.store.add(course(courseId, me, "내 코스",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"sequence\":1,\"cost\":5000,"
-                        + "\"transportToNext\":{\"type\":\"driving\",\"cost\":3000}}]}]}"));
-
-        Itinerary.Stop stop = service().getCourse(me, courseId)
-                .course().itinerary().days().get(0).stops().get(0);
-
-        assertThat(stop.cost()).isEqualTo(5000);
-        assertThat(stop.transportToNext().cost()).isEqualTo(3000);
+        assertThat(day.mapImageUrl()).isNull();
+        assertThat(day.stops()).containsExactly(new Itinerary.Stop(1, 90, "일출", "대표 명소", 5000,
+                new Itinerary.Place(GOOGLE_PLACE_ID, "성산일출봉", "NATURE")));
     }
 
     /** 개정 전 저장된 코스에는 stop {@code cost}가 없다. 조회가 깨지지 않고 null로 나가야 한다. */
@@ -512,7 +446,7 @@ class CourseQueryServiceTest {
                 new CourseCoverImageResolver(cityImages), currencies,
                 (from, to) -> { throw new IllegalStateException("provider down"); },
                 new ExchangeRateProperties("KRW", "stub", null, null, Duration.ZERO),
-                new ItineraryGooglePlaceIdMapper(places));
+                new GoogleStaticMap("", ""));
 
         CourseDetailResponse.CourseDetail detail = service.getCourse(me, courseId).course();
 
@@ -520,164 +454,37 @@ class CourseQueryServiceTest {
         assertThat(detail.exRateIcon()).isEqualTo("¥");
     }
 
-    /**
-     * 저장 JSON 에 내부 UUID 가 아닌 값이 남아 있으면(장소 정규화 이전에 저장된 코스) 장소 테이블과
-     * 연결되지 않아 Google Place ID 로 되돌릴 수 없다. 그 값을 그대로 흘려보내지 말고 null 로 내리되,
-     * 조회를 깨뜨려서도 안 된다.
-     */
     @Test
-    void 내부_placeId가_아닌_값은_응답에서_제외하고_조회는_성공한다() {
+    void 같은_장소의_여러_방문도_상세에_순서대로_반환한다() {
         UUID me = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        courses.store.add(course(courseId, me, "예전 코스",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"sequence\":1,"
-                        + "\"place\":{\"placeId\":\"ChIJ_GOOGLE_ID\"}}]}]}"));
-
-        CourseDetailResponse response = service().getCourse(me, courseId);
-
-        assertThat(response.course().itinerary().days().get(0).stops().get(0).place().googlePlaceId()).isNull();
-        assertThat(response.toString()).doesNotContain("ChIJ_GOOGLE_ID");
-        assertThat(places.lookups).isEmpty();
-    }
-
-    /** 장소 행이 없거나 Google 형식이 아닌 장소(레지스트리가 돌려주지 않음)는 placeId 를 null 로 내린다. */
-    @Test
-    void Google_Place_ID로_되돌릴_수_없는_placeId는_null로_내린다() {
-        UUID me = UUID.randomUUID();
-        UUID courseId = UUID.randomUUID();
-        UUID unknownPlaceId = UUID.randomUUID();
-        courses.store.add(course(courseId, me, "내 코스",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"sequence\":1,"
-                        + "\"place\":{\"placeId\":\"" + unknownPlaceId + "\",\"placeName\":\"협재 해수욕장\","
-                        + "\"latitude\":33.3948,\"longitude\":126.2396}}]}]}"));
-
-        Itinerary.Place place = service().getCourse(me, courseId)
-                .course().itinerary().days().get(0).stops().get(0).place();
-
-        assertThat(place.googlePlaceId()).isNull();
-        assertThat(place.placeName()).isEqualTo("협재 해수욕장");
-        assertThat(place.latitude()).isEqualTo(33.3948);
-        // 되돌리지 못한 내부 UUID 를 그대로 흘려보내지 않는다 — FE 가 Google 에 넘겨도 의미 없는 값이다.
-        assertThat(place.toString()).doesNotContain(unknownPlaceId.toString());
-    }
-
-    /**
-     * 전환기(2026-10-25 ~)에 저장된 코스: AI 가 검증한 {@code googlePlaceId}가 남아 있고 이름 조회 폴백이 (동명의
-     * 다른 장소일 수 있는) 내부 {@code placeId}를 덧붙인 형태. 상세는 500 없이, 폴백 장소가 아니라 <b>AI 의
-     * Google Place ID</b> 를 내린다 — 데이터 수선 없이 기존 코스가 맞는 핀을 연다.
-     */
-    @Test
-    void 전환기에_저장된_코스는_AI의_Google_Place_ID를_내린다() {
-        UUID me = UUID.randomUUID();
-        UUID courseId = UUID.randomUUID();
-        UUID fallbackPlaceId = UUID.randomUUID();
-        places.googleIds.put(fallbackPlaceId, "ChIJ_WRONG_SAME_NAME");
-        courses.store.add(course(courseId, me, "전환기 코스", """
-                {"days":[{"day":1,"stops":[{"sequence":1,
-                  "place":{"googlePlaceId":"%s","placeName":"성산일출봉","category":"nature",
-                    "latitude":33.4581,"longitude":126.9425,"placeId":"%s"}}]}]}
-                """.formatted(GOOGLE_PLACE_ID, fallbackPlaceId)));
-
-        Itinerary.Place place = service().getCourse(me, courseId)
-                .course().itinerary().days().get(0).stops().get(0).place();
-
-        assertThat(place.googlePlaceId()).isEqualTo(GOOGLE_PLACE_ID);
-        assertThat(place.placeName()).isEqualTo("성산일출봉");
-        assertThat(places.lookups).isEmpty();
-        assertThat(place.toString()).doesNotContain("ChIJ_WRONG_SAME_NAME", fallbackPlaceId.toString());
-    }
-
-    /** 장소 식별자 조회는 부가 정보다 — 장소 테이블 조회가 실패해도 상세는 placeId 만 비우고 성공한다. */
-    @Test
-    void 장소_식별자_조회가_예외를_던져도_상세는_placeId_없이_성공한다() {
-        UUID me = UUID.randomUUID();
-        UUID courseId = UUID.randomUUID();
-        UUID placeId = UUID.randomUUID();
-        places.googleIds.put(placeId, GOOGLE_PLACE_ID);
-        places.failure = new IllegalStateException("db down");
-        courses.store.add(course(courseId, me, "내 코스",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"sequence\":1,"
-                        + "\"place\":{\"placeId\":\"" + placeId + "\",\"placeName\":\"성산일출봉\"}}]}]}"));
-
-        Itinerary.Place place = service().getCourse(me, courseId)
-                .course().itinerary().days().get(0).stops().get(0).place();
-
-        assertThat(place.googlePlaceId()).isNull();
-        assertThat(place.placeName()).isEqualTo("성산일출봉");
-    }
-
-    /** 같은 장소가 여러 stop·여러 날에 등장해도(숙소 등) 장소 테이블 조회는 코스당 한 번이다. */
-    @Test
-    void 코스의_모든_stop_placeId를_모아_한_번에_되돌린다() {
-        UUID me = UUID.randomUUID();
-        UUID courseId = UUID.randomUUID();
-        UUID hotel = UUID.randomUUID();
-        UUID sight = UUID.randomUUID();
-        places.googleIds.put(hotel, "ChIJ_HOTEL");
-        places.googleIds.put(sight, GOOGLE_PLACE_ID);
         courses.store.add(course(courseId, me, "내 코스", """
                 {"days":[
-                  {"day":1,"stops":[{"sequence":1,"place":{"placeId":"%s","placeName":"호텔"}},
-                                    {"sequence":2,"place":{"placeId":"%s","placeName":"성산일출봉"}},
-                                    {"sequence":3,"place":{"placeId":"%s","placeName":"호텔"}}]},
-                  {"day":2,"stops":[{"sequence":1,"place":{"placeId":"%s","placeName":"호텔"}},
-                                    {"sequence":2,"place":{"placeName":"이름만 있는 곳"}}]}]}
-                """.formatted(hotel, sight, hotel, hotel)));
+                  {"day":1,"stops":[
+                    {"sequence":1,"place":{"placeId":"ChIJ_HOTEL","placeName":"숙소","category":"LODGING"}},
+                    {"sequence":2,"place":{"placeId":"%s","placeName":"성산일출봉","category":"NATURE"}},
+                    {"sequence":3,"place":{"placeId":"ChIJ_HOTEL","placeName":"숙소","category":"LODGING"}}]},
+                  {"day":2,"stops":[
+                    {"sequence":1,"place":{"placeId":"ChIJ_HOTEL","placeName":"숙소","category":"LODGING"}}]}]}
+                """.formatted(GOOGLE_PLACE_ID)));
 
         List<Itinerary.Day> days = service().getCourse(me, courseId).course().itinerary().days();
 
-        assertThat(days.get(0).stops()).extracting(s -> s.place().googlePlaceId())
+        assertThat(days).extracting(Itinerary.Day::day).containsExactly(1, 2);
+        assertThat(days.get(0).stops()).extracting(s -> s.place().placeId())
                 .containsExactly("ChIJ_HOTEL", GOOGLE_PLACE_ID, "ChIJ_HOTEL");
-        assertThat(days.get(1).stops()).extracting(s -> s.place().googlePlaceId())
-                .containsExactly("ChIJ_HOTEL", null);
-        assertThat(places.lookups).hasSize(1);
-        assertThat(places.lookups.get(0)).containsExactlyInAnyOrder(hotel, sight);
+        assertThat(days.get(1).stops()).extracting(s -> s.place().placeId()).containsExactly("ChIJ_HOTEL");
     }
 
-    /**
-     * placeId 자리에 객체·배열이 들어 있어도 그 값 전체를 건너뛰어야 한다. 열림 토큰만 남기고 넘어가면
-     * 뒤이은 필드를 값 안쪽부터 읽어 장소가 쪼개지는 등 조용히 깨진 응답이 나간다.
-     */
     @Test
-    void placeId가_객체나_배열이어도_나머지_place_필드를_망가뜨리지_않는다() {
-        UUID me = UUID.randomUUID();
-        UUID objectCourse = UUID.randomUUID();
-        UUID arrayCourse = UUID.randomUUID();
-        courses.store.add(course(objectCourse, me, "객체 placeId",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"place\":{\"placeId\":{\"id\":\"ChIJ_GOOGLE_ID\"},"
-                        + "\"placeName\":\"성산일출봉\"}}]}]}"));
-        courses.store.add(course(arrayCourse, me, "배열 placeId",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"place\":{\"placeId\":[\"ChIJ_GOOGLE_ID\"],"
-                        + "\"placeName\":\"성산일출봉\"}}]}]}"));
-
-        for (UUID courseId : List.of(objectCourse, arrayCourse)) {
-            List<Itinerary.Stop> stops =
-                    service().getCourse(me, courseId).course().itinerary().days().get(0).stops();
-
-            assertThat(stops).hasSize(1);
-            assertThat(stops.get(0).place().googlePlaceId()).isNull();
-            assertThat(stops.get(0).place().placeName()).isEqualTo("성산일출봉");
-        }
-    }
-
-    /**
-     * 명세 개정 전 저장된 코스는 {@code transportToNext}가 문자열이다. 객체로 읽으려다 예외가 나면
-     * 그 코스의 상세 조회 전체가 500이 되므로, 이동 수단만 담은 객체로 승격해 읽어야 한다.
-     */
-    @Test
-    void 옛_형식의_문자열_transportToNext도_읽을_수_있다() {
+    void 저장된_일정이_손상되면_500으로_응답한다() {
         UUID me = UUID.randomUUID();
         UUID courseId = UUID.randomUUID();
-        courses.store.add(course(courseId, me, "예전 코스",
-                "{\"days\":[{\"day\":1,\"stops\":[{\"sequence\":1,\"placeName\":\"성산일출봉\","
-                        + "\"transportToNext\":\"walking\"}]}]}"));
+        courses.store.add(course(courseId, me, "내 코스", "{broken"));
 
-        Itinerary.Stop stop = service().getCourse(me, courseId)
-                .course().itinerary().days().get(0).stops().get(0);
-
-        assertThat(stop.transportToNext().type()).isEqualTo("walking");
-        assertThat(stop.transportToNext().minutes()).isNull();
-        assertThat(stop.place()).isNull();
+        assertThatThrownBy(() -> service().getCourse(me, courseId))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.INTERNAL_ERROR);
     }
 
     @Test

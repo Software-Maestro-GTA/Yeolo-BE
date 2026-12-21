@@ -1,6 +1,7 @@
 package com.soma.yeolo.global.exception;
 
 import com.soma.yeolo.global.response.ApiResponse;
+import com.soma.yeolo.job.JobAlreadyRunningException;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -20,7 +21,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
- * 전역 예외 핸들러. 모든 에러 응답을 명세의 {@code {status, message, data:null}} 봉투로 통일한다.
+ * 전역 예외 핸들러. 오류는 공통 봉투에 담는다. 세션 오류와 진행 중인 작업 충돌은 data에 복구 정보를 포함한다.
  *
  * <p>봉투는 {@link #envelope} 한 곳에서 만들고 <b>Content-Type 을 JSON 으로 고정한다.</b> SSE 엔드포인트
  * (코스 생성·취향 분석)로 오는 요청은 {@code Accept: text/event-stream}인데, 검증 실패처럼 핸들러
@@ -36,15 +37,22 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(JobAlreadyRunningException.class)
+    public ResponseEntity<ApiResponse<JobAlreadyRunningException.Details>> handleRunning(
+            JobAlreadyRunningException e, HttpServletResponse response) {
+        return envelope(HttpStatus.CONFLICT, e.getMessage(), e.details(), response);
+    }
+
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e, HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> handleBusiness(
+            BusinessException e, HttpServletResponse response) {
         ErrorCode code = e.getErrorCode();
         if (code.getHttpStatus().is5xxServerError()) {
             log.error("BusinessException(5xx): {}", code, e);
         } else {
             log.warn("BusinessException: {} - {}", code, e.getMessage());
         }
-        return envelope(code.getHttpStatus(), code.getMessage(), response);
+        return envelope(code.getHttpStatus(), code.getMessage(), code.sessionDetails(), response);
     }
 
     /**
@@ -183,12 +191,17 @@ public class GlobalExceptionHandler {
      */
     private static ResponseEntity<ApiResponse<Void>> envelope(HttpStatus status, String message,
                                                               HttpServletResponse response) {
+        return envelope(status, message, null, response);
+    }
+
+    private static <T> ResponseEntity<ApiResponse<T>> envelope(HttpStatus status, String message, T data,
+                                                                HttpServletResponse response) {
         if (response != null && response.isCommitted()) {
             log.warn("응답이 이미 커밋되어 에러 봉투를 쓰지 않는다: {} {}", status.value(), message);
             return null;
         }
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(ApiResponse.error(status.value(), message));
+                .body(new ApiResponse<>(status.value(), message, data));
     }
 }

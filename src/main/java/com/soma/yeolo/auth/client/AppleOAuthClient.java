@@ -1,9 +1,11 @@
 package com.soma.yeolo.auth.client;
 
+import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.auth.client.dto.AppleTokenResponse;
 import com.soma.yeolo.auth.client.dto.AppleUserInfo;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.user.domain.Provider;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -29,7 +31,7 @@ import org.springframework.web.client.RestClientResponseException;
  * Apple Sign In 호출 어댑터. (API-AUTH-2)
  *
  * <p>Google과 달리 별도 userinfo 엔드포인트가 없고, 사용자 식별 정보는 <b>id_token(JWT)</b>에 담겨 온다.
- * 클라이언트가 {@code idToken}을 함께 넘기면 그 토큰을 바로 검증하고, 없으면 {@code code}를 Apple 토큰
+ * 네이티브 앱의 {@code idToken}은 바로 검증하고, 그 외에는 {@code code}를 Apple 토큰
  * 엔드포인트에서 교환해 id_token을 얻는다. 코드 교환에 필요한 client_secret은 .p8 개인키로 서명한
  * ES256 JWT다. id_token은 Apple JWKS 공개키로 서명·발급자(iss)·대상(aud)을 검증한다.</p>
  *
@@ -49,25 +51,26 @@ public class AppleOAuthClient {
         this.properties = properties;
     }
 
-    /**
-     * {@code idToken}이 있으면 그대로 검증하고, 없으면 {@code code}를 교환해 얻은 id_token을 검증한다.
-     * 어느 경로든 검증된 클레임에서 {@link AppleUserInfo}를 추출해 반환한다.
-     */
-    public AppleUserInfo authenticate(String code, String redirectUri, String idToken) {
-        String token = StringUtils.hasText(idToken) ? idToken : exchangeCode(code, redirectUri).idToken();
-        if (!StringUtils.hasText(token)) {
+    /** 웹은 요청에 idToken이 있어도 인가 코드 교환으로 받은 토큰만 검증한다. */
+    public AppleUserInfo authenticate(String code, String redirectUri, String idToken, ClientPlatform platform) {
+        properties.redirectUris().requireAllowed(Provider.APPLE, platform, redirectUri);
+        boolean web = platform == ClientPlatform.WEB;
+        String clientId = web ? properties.servicesId() : properties.clientId();
+        if (!StringUtils.hasText(clientId)) {
             throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
         }
-        return parseIdToken(token);
+        String token = !web && StringUtils.hasText(idToken)
+                ? idToken : exchangeCode(code, redirectUri, clientId).idToken();
+        return parseIdToken(token, clientId);
     }
 
     /** 인가 코드 → Apple 토큰 교환. client_secret은 .p8 개인키로 서명한 ES256 JWT다. */
-    private AppleTokenResponse exchangeCode(String code, String redirectUri) {
+    private AppleTokenResponse exchangeCode(String code, String redirectUri, String clientId) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("code", code);
-        form.add("client_id", properties.clientId());
-        form.add("client_secret", buildClientSecret());
-        form.add("redirect_uri", StringUtils.hasText(redirectUri) ? redirectUri : "");
+        form.add("client_id", clientId);
+        form.add("client_secret", buildClientSecret(clientId));
+        form.add("redirect_uri", redirectUri);
         form.add("grant_type", "authorization_code");
 
         try {
@@ -86,42 +89,43 @@ public class AppleOAuthClient {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Apple token exchange failed (connectivity)", e);
-            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR, e);
+            log.error("Apple token exchange failed (connectivity): {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
         }
     }
 
     /** Apple JWKS 공개키로 id_token 서명·iss·aud를 검증하고 사용자 정보를 추출한다. */
-    private AppleUserInfo parseIdToken(String idToken) {
+    private AppleUserInfo parseIdToken(String idToken, String clientId) {
         try {
             Claims claims = Jwts.parser()
-                    .keyLocator(header -> resolveSigningKey((String) header.get("kid")))
+                    .keyLocator(header -> resolveSigningKey(header.get("kid")))
                     .requireIssuer(properties.issuer())
-                    .requireAudience(properties.clientId())
+                    .requireAudience(clientId)
                     .build()
                     .parseSignedClaims(idToken)
                     .getPayload();
 
             String sub = claims.getSubject();
-            if (!StringUtils.hasText(sub)) {
+            // JJWT는 exp가 존재할 때 만료를 검사하므로 누락도 별도 거절한다.
+            if (!StringUtils.hasText(sub) || claims.getExpiration() == null) {
                 throw new BusinessException(ErrorCode.APPLE_AUTH_FAILED);
             }
             return new AppleUserInfo(sub, claims.get("email", String.class), readEmailVerified(claims));
         } catch (BusinessException e) {
             throw e;
-        } catch (JwtException e) {
+        } catch (JwtException | IllegalArgumentException e) {
             // 서명 불일치·만료·iss/aud 불일치 등은 인증 실패(401)로 본다.
-            log.warn("Apple id_token verification failed: {}", e.getMessage());
-            throw new BusinessException(ErrorCode.APPLE_AUTH_FAILED, e);
+            log.warn("Apple id_token verification failed: {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.APPLE_AUTH_FAILED);
         } catch (Exception e) {
-            log.error("Apple id_token verification error", e);
-            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR, e);
+            log.error("Apple id_token verification error: {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
         }
     }
 
     /** {@code kid}에 해당하는 Apple 공개키를 JWKS에서 조회한다. */
-    private Key resolveSigningKey(String kid) {
-        if (!StringUtils.hasText(kid)) {
+    private Key resolveSigningKey(Object keyId) {
+        if (!(keyId instanceof String kid) || !StringUtils.hasText(kid)) {
             throw new BusinessException(ErrorCode.APPLE_AUTH_FAILED);
         }
         String jwksJson;
@@ -131,8 +135,8 @@ public class AppleOAuthClient {
                     .retrieve()
                     .body(String.class);
         } catch (Exception e) {
-            log.error("Apple JWKS fetch failed", e);
-            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR, e);
+            log.error("Apple JWKS fetch failed: {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
         }
         if (!StringUtils.hasText(jwksJson)) {
             throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
@@ -160,7 +164,7 @@ public class AppleOAuthClient {
     }
 
     /** iss=Team ID, sub=client_id, aud=Apple, kid=Key ID인 ES256 서명 JWT(client_secret)를 만든다. */
-    private String buildClientSecret() {
+    private String buildClientSecret(String clientId) {
         try {
             long now = System.currentTimeMillis();
             return Jwts.builder()
@@ -169,12 +173,12 @@ public class AppleOAuthClient {
                     .issuedAt(new Date(now))
                     .expiration(new Date(now + 300_000L)) // 5분 (Apple 상한 6개월, 짧게 발급)
                     .audience().add(properties.issuer()).and()
-                    .subject(properties.clientId())
+                    .subject(clientId)
                     .signWith(loadPrivateKey(), Jwts.SIG.ES256)
                     .compact();
         } catch (Exception e) {
-            log.error("Apple client_secret 생성 실패 (개인키 설정 확인)", e);
-            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR, e);
+            log.error("Apple client_secret 생성 실패 (개인키 설정 확인): {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
         }
     }
 
@@ -192,13 +196,13 @@ public class AppleOAuthClient {
         if (e.getStatusCode().is4xxClientError()) {
             // 401/403은 자격증명 거부 = 인증 실패(401), 그 외 4xx는 잘못된 인가 코드(400).
             if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {
-                log.warn("Apple {} auth failed: {} {}", phase, e.getStatusCode(), e.getResponseBodyAsString());
-                return new BusinessException(ErrorCode.APPLE_AUTH_FAILED, e);
+                log.warn("Apple {} auth failed: {}", phase, e.getStatusCode());
+                return new BusinessException(ErrorCode.APPLE_AUTH_FAILED);
             }
-            log.warn("Apple {} rejected request: {} {}", phase, e.getStatusCode(), e.getResponseBodyAsString());
-            return new BusinessException(ErrorCode.INVALID_APPLE_CODE, e);
+            log.warn("Apple {} rejected request: {}", phase, e.getStatusCode());
+            return new BusinessException(ErrorCode.INVALID_APPLE_CODE);
         }
-        log.error("Apple {} server error: {}", phase, e.getStatusCode(), e);
-        return new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR, e);
+        log.error("Apple {} server error: {}", phase, e.getStatusCode());
+        return new BusinessException(ErrorCode.APPLE_AUTH_SERVER_ERROR);
     }
 }

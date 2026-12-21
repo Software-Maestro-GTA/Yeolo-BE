@@ -9,6 +9,7 @@ import com.soma.yeolo.location.entity.CountryEntity;
 import com.soma.yeolo.location.repository.CityImageRepository;
 import com.soma.yeolo.location.repository.CityRepository;
 import com.soma.yeolo.location.repository.CountryRepository;
+import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +40,9 @@ class LocationSeedLoaderTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private CountryRepository countryRepository;
@@ -90,10 +94,27 @@ class LocationSeedLoaderTest {
     void 커밋된_데이터셋이_그대로_적재된다() {
         loader.run(null);
 
-        // ISO 국가는 250개 안팎, 도시는 인구 5만 이상·한국어명 있음 조건으로 6천 개 대다. 정확한 수는
-        // 데이터셋 갱신마다 변하므로 "제대로 들어왔는지" 수준으로만 확인한다.
-        assertThat(countryRepository.count()).isGreaterThan(200);
-        assertThat(cityRepository.count()).isGreaterThan(5_000);
+        assertThat(countryRepository.count()).isEqualTo(195);
+        assertThat(cityRepository.count()).isEqualTo(citiesFile().rows().size()).isGreaterThan(5_000);
+    }
+
+    @Test
+    void 코스_생성은_해당_국가의_등록_도시만_정확히_찾는다() {
+        loader.run(null);
+        var service = new LocationQueryService(countryRepository, cityRepository);
+        assertThat(service.findDestination("오스트리아", "빈"))
+                .contains(new DestinationReader.Destination("오스트리아", "빈"));
+        assertThat(service.findDestination("베트남", "빈"))
+                .contains(new DestinationReader.Destination("베트남", "빈"));
+        assertThat(service.findDestination("Brazil", "Sao Paulo"))
+                .contains(new DestinationReader.Destination("Brazil", "São Paulo"));
+        assertThat(service.findDestination("스위스", "인터라켄")).isPresent();
+        assertThat(service.findDestination("팔레스타인", "나블루스")).isPresent();
+        assertThat(service.findDestination("Vatican City", "Vatican City")).isPresent();
+        assertThat(service.findDestination("일본", "서울")).isEmpty();
+        assertThat(service.findDestination("일본", "도쿄역")).isEmpty();
+        assertThat(service.findDestination("대만", "타이베이")).isEmpty();
+        assertThat(service.findDestination("중국", "타이베이")).isEmpty();
     }
 
     @Test
@@ -104,8 +125,9 @@ class LocationSeedLoaderTest {
         assertThat(japan.getCapitalCityId()).isEqualTo("1850147");
         assertThat(japan.getCurrencyCode()).isEqualTo("JPY");
         assertThat(japan.getCurrencySymbol()).isEqualTo("¥");
-        // 통화가 없는 영토(남극)는 비어 있어도 적재가 실패하지 않는다.
-        assertThat(countryRepository.findById("AQ")).map(CountryEntity::getCurrencyCode).isEmpty();
+        assertThat(countryRepository.findById("AQ")).isEmpty();
+        assertThat(countryRepository.findById("VA")).isPresent();
+        assertThat(countryRepository.findById("PS")).isPresent();
     }
 
     @Test
@@ -144,19 +166,36 @@ class LocationSeedLoaderTest {
         assertThat(cityRepository.searchByPrefix(LikePatterns.prefix("존재하지않는도시명"), BY_KO)).isEmpty();
     }
 
-    /** 도시 사진은 도시 데이터셋에 있는 도시만 들어온다 — 사진만 남은 고아 행은 조회 경로가 없다. */
     @Test
-    void 도시_사진이_적재되고_도시에_없는_사진은_들어오지_않는다() {
+    void 도시_사진은_객체_키를_사용하고_빈_버전으로_교체해도_국가와_도시는_유지한다() {
         loader.run(null);
+        var bundled = parseResource("data/locations/city_images.tsv", 4);
+        assertThat(cityImageRepository.count()).isEqualTo(bundled.rows().size());
+        var countries = countriesFile();
+        var images = LocationSeedFile.parse(new ByteArrayInputStream("""
+                #version\ttest-images
+                1850147\tlocations/cities/1850147.jpg\tmanual\ttokyo
+                missing\tlocations/cities/missing.jpg\tmanual\torphan
+                """.getBytes(StandardCharsets.UTF_8)), 4);
+        writer.replace(countries, false, null, false, images, true);
+        assertThat(cityImageRepository.count()).isOne();
+        var service = new LocationImageService(countryRepository, cityRepository, cityImageRepository,
+                new LocationImageProperties("https://storage.example/n/ns/b/cities/o/"));
+        assertThat(service.findCityImageUrl("일본", "도쿄"))
+                .contains("https://storage.example/n/ns/b/cities/o/locations/cities/1850147.jpg");
 
-        assertThat(cityImageRepository.count()).isGreaterThan(0);
-        Long orphans = new JdbcTemplate(dataSource).queryForObject("""
-                select count(*) from city_images i
-                where not exists (select 1 from cities c where c.city_id = i.city_id)
-                """, Long.class);
-        assertThat(orphans).isZero();
-        // 도쿄는 데이터셋에 반드시 있어야 하는 대표 도시다 — 사진 선정 규칙이 바뀌어 빠지면 여기서 드러난다.
-        assertThat(cityImageRepository.findById("1850147")).isPresent();
+        var empty = LocationSeedFile.parse(new ByteArrayInputStream("""
+                #version\ttest-empty
+                # cityId\tobjectKey\tsource\tsourceId
+                """.getBytes(StandardCharsets.UTF_8)), 4);
+        writer.replace(countries, false, null, false, empty, true);
+        // JDBC로 교체한 뒤 이전 조회가 남아 있는 테스트 트랜잭션의 1차 캐시를 비운다.
+        entityManager.clear();
+        assertThat(cityImageRepository.count()).isZero();
+        assertThat(writer.currentVersion("city_images")).contains("test-empty");
+        assertThat(service.findCityImageUrl("일본", "도쿄")).isEmpty();
+        assertThat(countryRepository.count()).isEqualTo(countries.rows().size());
+        assertThat(cityRepository.count()).isEqualTo(citiesFile().rows().size());
     }
 
     @Test
@@ -203,7 +242,7 @@ class LocationSeedLoaderTest {
 
         loader.run(null);
 
-        assertThat(countryRepository.count()).isGreaterThan(200);
+        assertThat(countryRepository.count()).isEqualTo(195);
         Long stale = jdbc.queryForObject(
                 "select count(*) from cities where country_name_ko = ?", Long.class, "낡은국가명");
         assertThat(stale).isZero();

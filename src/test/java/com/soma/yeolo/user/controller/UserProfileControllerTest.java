@@ -14,10 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.soma.yeolo.global.config.SecurityConfig;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.global.security.ActiveSessionChecker;
 import com.soma.yeolo.global.security.JwtAuthenticationFilter;
 import com.soma.yeolo.global.security.JwtTokenProvider;
 import com.soma.yeolo.global.security.RestAuthenticationEntryPoint;
-import com.soma.yeolo.global.security.WithdrawnUserChecker;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.user.domain.Provider;
 import com.soma.yeolo.user.dto.UserProfileUpdateRequest;
 import com.soma.yeolo.user.entity.User;
@@ -57,11 +58,13 @@ class UserProfileControllerTest {
     private JwtTokenProvider jwtTokenProvider;
 
     @MockitoBean
-    private WithdrawnUserChecker withdrawnUserChecker;
+    private ActiveSessionChecker sessions;
 
     private UUID authenticate() {
         UUID userId = UUID.randomUUID();
-        when(jwtTokenProvider.parseAccessTokenUserId("valid-token")).thenReturn(userId);
+        var session = new SessionIdentity(userId, UUID.randomUUID());
+        when(jwtTokenProvider.parseAccessToken("valid-token")).thenReturn(session);
+        when(sessions.isActive(session)).thenReturn(true);
         return userId;
     }
 

@@ -5,17 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.soma.yeolo.global.client.AiClientProperties;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.tasteprofile.client.dto.AiBehaviorAnalysisRequest;
 import com.soma.yeolo.tasteprofile.client.dto.AiTasteAnalysis;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +43,7 @@ class AiTasteProfileClientTest {
     }
 
     @Test
-    void complete_이벤트의_tasteProfile을_추출한다() {
+    void summary가_없는_응답은_조회할_수_없으므로_실패한다() {
         String sse = """
                 event: progress
                 data: {"step":"ANALYZING_PREFERENCE","message":"분석 중"}
@@ -61,13 +59,9 @@ class AiTasteProfileClientTest {
                 .andExpect(header("Accept-Language", "ko"))
                 .andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
 
-        AiTasteAnalysis analysis = client.analyzeBehavior(request());
-        JsonNode profile = analysis.tasteProfile();
-
-        assertThat(profile.get("sourceType").asText()).isEqualTo("behavior");
-        assertThat(profile.get("travelPaceDensity").asText()).isEqualTo("balanced");
-        // 개정 전 AI 응답(summary 없음)도 지표만으로 분석은 성공한다 — 요약은 null.
-        assertThat(analysis.summary()).isNull();
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), ignored -> {}))
+                .isInstanceOfSatisfying(BusinessException.class, ex ->
+                        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.AI_ANALYSIS_ERROR));
         server.verify();
     }
 
@@ -82,31 +76,31 @@ class AiTasteProfileClientTest {
                 data: {"tasteProfile":{"sourceType":"behavior"},"summary":{"intro":"느긋한 미식가","hashtags":["#미식"],"types":[{"typeCode":"PACE","typeName":"여행 속도","lowName":"느긋","highName":"빡빡","score":2.5}],"recommendCity":{"countryName":"일본","cityName":"오사카","reason":"먹거리"}}}
 
                 """;
-        // 한글 본문은 charset 이 없으면 ISO-8859-1 로 읽혀 깨진다 — 실제 AI 는 utf-8 을 명시한다.
-        server.expect(requestTo(URL)).andRespond(withSuccess(sse,
-                new MediaType(MediaType.TEXT_EVENT_STREAM, StandardCharsets.UTF_8)));
+        server.expect(requestTo(URL)).andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
 
-        AiTasteAnalysis analysis = client.analyzeBehavior(request());
+        AiTasteAnalysis analysis = client.analyzeBehavior(request(), ignored -> {});
 
+        assertThat(analysis.tasteProfile().get("sourceType").asText()).isEqualTo("behavior");
         assertThat(analysis.summary().get("intro").asText()).isEqualTo("느긋한 미식가");
         assertThat(analysis.summary().get("recommendCity").get("cityName").asText()).isEqualTo("오사카");
         assertThat(analysis.summary().get("types").get(0).get("score").asDouble()).isEqualTo(2.5);
     }
 
-    /** summary 자리에 객체가 아닌 값이 오면 요약 없음으로 다룬다(분석 자체는 성공). */
     @Test
-    void summary가_객체가_아니면_null로_둔다() {
+    void summary가_객체가_아니면_거부한다() {
         String sse = "event: complete\ndata: {\"tasteProfile\":{\"sourceType\":\"behavior\"},\"summary\":\"n/a\"}\n\n";
         server.expect(requestTo(URL)).andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
 
-        assertThat(client.analyzeBehavior(request()).summary()).isNull();
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), ignored -> {}))
+                .isInstanceOfSatisfying(BusinessException.class, ex ->
+                        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.AI_ANALYSIS_ERROR));
     }
 
     @Test
     void AI가_5xx면_AI_ANALYSIS_ERROR로_변환한다() {
         server.expect(requestTo(URL)).andRespond(withServerError());
 
-        assertThatThrownBy(() -> client.analyzeBehavior(request()))
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), ignored -> {}))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.AI_ANALYSIS_ERROR);
     }
@@ -116,8 +110,32 @@ class AiTasteProfileClientTest {
         String sse = "event: progress\ndata: {\"step\":\"ANALYZING_PREFERENCE\"}\n\n";
         server.expect(requestTo(URL)).andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
 
-        assertThatThrownBy(() -> client.analyzeBehavior(request()))
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), ignored -> {}))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.AI_ANALYSIS_ERROR);
+    }
+
+    @Test
+    void AI_부족_오류는_공개_사진부족_오류로_전환한다() {
+        String sse = "event: error\ndata: {\"status\":400,\"message\":\"분석 가능한 사진을 최소 5장 추가해 주세요.\"}\n\n";
+        server.expect(requestTo(URL)).andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
+
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), ignored -> {}))
+                .isInstanceOfSatisfying(BusinessException.class, ex ->
+                        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_IMAGE_METADATA));
+    }
+
+    @Test
+    void HTTP_400은_사진_부족과_형식_오류를_구분한다() {
+        server.expect(requestTo(URL)).andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON)
+                .body("{\"status\":400,\"message\":\"분석 가능한 전처리 메타데이터가 부족합니다.\"}"));
+        server.expect(requestTo(URL)).andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON)
+                .body("{\"status\":400,\"message\":\"전처리 메타데이터 형식이 올바르지 않습니다.\"}"));
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), p -> {}))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_IMAGE_METADATA));
+        assertThatThrownBy(() -> client.analyzeBehavior(request(), p -> {}))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_ANALYSIS_ERROR));
     }
 }

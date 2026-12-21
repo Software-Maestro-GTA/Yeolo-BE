@@ -15,6 +15,7 @@ import com.soma.yeolo.global.client.NominatimProperties;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.tasteprofile.domain.GeoLocation;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -238,6 +239,23 @@ class OsmReverseGeocodeClientTest {
 
         assertThat(second.placeName()).isEqualTo("성산일출봉");
         assertThat(second).isEqualTo(first);
+        server.verify();
+    }
+
+    @Test
+    void 재시도_대기_중_철회하면_위치를_다시_전송하지_않는다() {
+        var agreed = new AtomicBoolean(true);
+        server.expect(requestTo(containsString("/reverse"))).andRespond(request -> {
+            agreed.set(false);
+            return withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, "0").createResponse(request);
+        });
+
+        assertThatThrownBy(() -> client.reverseGeocode(1.0, 2.0, () -> {
+            if (!agreed.get()) {
+                throw new BusinessException(ErrorCode.PHOTO_CONSENT_REQUIRED);
+            }
+        })).isInstanceOf(BusinessException.class).extracting("errorCode").isEqualTo(ErrorCode.PHOTO_CONSENT_REQUIRED);
         server.verify();
     }
 

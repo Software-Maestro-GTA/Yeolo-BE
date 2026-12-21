@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,13 +48,34 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-public class LocationQueryService {
+public class LocationQueryService implements DestinationReader {
 
     private static final int MAX_KEYWORD_LENGTH = 100;
     private static final String COUNTRY_ID = "countryId";
 
     private final CountryRepository countryRepository;
     private final CityRepository cityRepository;
+
+    /** 코스 생성에는 검색용 접두어나 사진용 대체 도시를 허용하지 않는다. */
+    @Override
+    public Optional<Destination> findDestination(String countryName, String cityName) {
+        String countryKey = SearchKeys.normalize(countryName);
+        String cityKey = SearchKeys.normalize(cityName);
+        if (countryKey.isEmpty() || countryKey.length() > MAX_KEYWORD_LENGTH
+                || cityKey.isEmpty() || cityKey.length() > MAX_KEYWORD_LENGTH) {
+            return Optional.empty();
+        }
+        return countryRepository.findByAnySearchName(countryKey).flatMap(country -> {
+            // 동명 도시 여부만 판정하면 되므로 두 건까지만 읽는다.
+            List<CityEntity> cities = cityRepository.findByCountryIdAndAnySearchName(
+                    country.getCountryId(), cityKey, PageRequest.of(0, 2));
+            if (cities.size() != 1) return Optional.empty();
+            CityEntity city = cities.getFirst();
+            return Optional.of(new Destination(
+                    countryKey.equals(country.getSearchName()) ? country.getNameKo() : country.getNameEn(),
+                    cityKey.equals(city.getSearchName()) ? city.getNameKo() : city.getNameEn()));
+        });
+    }
 
     /** 서비스가 지원하는 국가 전체, 표시명 오름차순 (API-LOC-1). */
     public CountryListResponse listCountries(LocationLanguage language) {

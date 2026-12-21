@@ -27,12 +27,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * OpenStreetMap(Nominatim) 기반 Reverse Geocode 구현. ({@code geocode.provider=osm}일 때 활성화)
  *
- * <p>Google 구현과 달리 한 번의 {@code /reverse} 호출로 행정구역(country/region/city/district)과
+ * <p>한 번의 {@code /reverse} 호출로 행정구역(country/region/city/district)과
  * 대표 장소명(POI), 장소 유형(category/type)을 모두 얻는다. 별도 API 키가 필요 없어 로컬·개발
  * 환경에서 실제 위치 값을 확인하기 좋다.
  *
  * <p>Nominatim 응답의 {@code address} 블록은 국가별 행정 체계에 따라 키가 달라지므로, 여러 후보
- * 키를 우선순위로 훑어 DOM-5의 country/region/city/district에 매핑한다. 좌표에 결과가 없으면
+ * 키를 우선순위로 훑어 API-AI-1의 country/region/city/district에 매핑한다. 좌표에 결과가 없으면
  * ({@code error} 필드) 빈 위치로 우아하게 폴백하고, HTTP·파싱 실패는
  * {@code REVERSE_GEOCODE_FAILED}로 노출한다. (docs/architecture.md §5)
  */
@@ -70,12 +70,18 @@ public class OsmReverseGeocodeClient implements ReverseGeocodeClient {
 
     @Override
     public GeoLocation reverseGeocode(double latitude, double longitude) {
+        return reverseGeocode(latitude, longitude, () -> {});
+    }
+
+    @Override
+    public GeoLocation reverseGeocode(double latitude, double longitude, Runnable beforeLookup) {
         String key = cacheKey(latitude, longitude);
         GeoLocation cached = cache.get(key);
         if (cached != null) {
+            beforeLookup.run();
             return cached;
         }
-        GeoLocation location = fetch(latitude, longitude);
+        GeoLocation location = fetch(latitude, longitude, beforeLookup);
         // 빈 위치도 캐시한다 — Google provider와 달리 칸이 11m라 "같은 칸의 다음 사진은 뭍"일 여지가 거의 없고,
         // Nominatim은 1초 간격 제한이 있어 바다 사진 N장을 매번 다시 물으면 응답이 N초 늦어진다.
         cache.put(key, location);
@@ -83,7 +89,7 @@ public class OsmReverseGeocodeClient implements ReverseGeocodeClient {
     }
 
     /** 실제 Nominatim 호출. 호출 전 레이트리밋을 걸고, 429는 백오프 후 제한 횟수만큼 재시도한다. */
-    private GeoLocation fetch(double latitude, double longitude) {
+    private GeoLocation fetch(double latitude, double longitude, Runnable beforeLookup) {
         String uri = UriComponentsBuilder.fromUriString(properties.reverseUrl())
                 .queryParam("lat", latitude)
                 .queryParam("lon", longitude)
@@ -96,6 +102,7 @@ public class OsmReverseGeocodeClient implements ReverseGeocodeClient {
         int attempt = 0;
         while (true) {
             rateLimiter.acquire();
+            beforeLookup.run();
             try {
                 String body = restClient.get()
                         .uri(uri)

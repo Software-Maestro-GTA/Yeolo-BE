@@ -10,14 +10,15 @@
 > 2026-10-19 **언어별 표시명** 도입 — 표시명이 한국어·영어 두 벌이 됐고, 한국어명이 없는 도시는 더 이상
 > 영문 표기로 섞여 들어가지 않는다(§선정 규칙). 응답 언어는 `Accept-Language`가 정한다(§언어).
 
-명세(`specs/`)에 국가·도시 도메인 정의가 없어 데이터 출처를 BE에서 정했다.
+명세(`.agents/Yeolo-SPEC/`)에 국가·도시 도메인 정의가 없어 데이터 출처를 BE에서 정했다.
 
 | 항목 | 출처 |
 | :--- | :--- |
-| 국가 목록·한국어명·영문명 | [CLDR](https://github.com/unicode-org/cldr-json) `cldr-localenames-full/main/{ko,en}/territories.json` |
+| 서비스 국가 범위 | [UN 회원국 193개국](https://www.un.org/en/about-us/member-states)과 [비회원 옵서버](https://www.un.org/en/about-us/non-member-states) 교황청(VA, 바티칸 시국)·팔레스타인(PS) |
+| 국가 한국어명·영문명 | [CLDR](https://github.com/unicode-org/cldr-json) `cldr-localenames-full/main/{ko,en}/territories.json` 및 수동 보정 |
 | 국가 통화 코드·기호 | CLDR `cldr-core/supplemental/currencyData.json`(영토→통화) + `cldr-numbers-full/main/ko/currencies.json`(기호, 좁은 기호 우선: ¥·$·฿) |
-| 국가 수도 | GeoNames `cities15000` 의 feature code `PPLC` (여럿이면 인구 최다) |
-| 도시 목록·인구·소속 국가 | [GeoNames](https://download.geonames.org/export/dump/) `cities15000` (인구 15,000명 이상) 중 §선정 규칙 통과분 |
+| 국가 수도 | GeoNames `cities5000` 의 feature code `PPLC` (여럿이면 인구 최다) |
+| 도시 목록·인구·소속 국가 | [GeoNames](https://download.geonames.org/export/dump/) `cities5000` 중 §선정 규칙 통과분 |
 | 도시 한국어명 | 덮어쓰기 파일 > GeoNames `alternateNamesV2` (`isolanguage=ko`) > [Wikidata](https://www.wikidata.org) 한국어 라벨(`P1566` GeoNames ID 로 연결) |
 | 도시 영문명 | 덮어쓰기 파일 > GeoNames `alternateNamesV2` (`isolanguage=en`) > GeoNames `name` > `asciiname` |
 | 도시 대표 사진 | [Pixabay API](https://pixabay.com/api/docs/) — 아래 §도시 사진 |
@@ -28,7 +29,7 @@
 src/main/resources/data/locations/
   countries.tsv     countryId  nameKo  nameEn  capitalCityId  currencyCode  currencySymbol
   cities.tsv        cityId  nameKo  nameEn  countryId  population
-  city_images.tsv   cityId  s3Key  source  sourceId
+  city_images.tsv   cityId  objectKey  source  sourceId
 scripts/
   build-location-dataset.py       생성 스크립트
   location-name-overrides.tsv     표시명 수동 덮어쓰기·소도시 유지 목록 (스크립트 입력)
@@ -51,8 +52,8 @@ scripts/
 
 ## 선정 규칙 (도시)
 
-0. **도시의 일부(GeoNames feature code `PPLX`)는 뺀다** — 푸둥·코파카바나·두바이 마리나·시흥동 같은 구역은
-   여행 목적지로 고르는 단위가 아니다. 덮어쓰기 파일에 적으면 살릴 수 있다.
+0. **지원 국가에 속한 도시만 선택한다.** 도시의 국가 코드는 GeoNames에서 가져온다. 제외한 지역의 도시는 다른 국가로 옮기지 않는다.
+   `PPLX`·`PPLH`·`PPLL`, 뉴욕 자치구와 파리 행정구 등 확인된 하위 지역은 제외한다. 싱가포르는 도시 전체만 제공한다.
 1. **한국어명이 있어야 한다.** GeoNames → Wikidata → 덮어쓰기 파일 어디에도 없으면 뺀다. 빌드가
    `build/location-dataset/missing-ko.tsv` 에 뺀 도시를 인구순으로 남기므로, 여행지가 보이면 덮어쓰기
    파일에 적어 살린다(암스테르담·하이퐁·사이타마·포르투처럼 출처 연결이 어긋난 주요 도시가 실제로 있었다).
@@ -62,8 +63,16 @@ scripts/
    암마인·오데르, 푸저우 福州·抚州, Sendai 仙台·川内). 명세에 `cityId`가 없어 FE 는 이름만 보내므로 둘을
    구분할 길이 없다 — 어느 언어로 목록을 보든 마찬가지다.
 
-2026-10-19 기준 6,367개 도시(국가 257개). 전체 3만 4천 개 중 한국어명이 있는 것은 GeoNames 6천·Wikidata
-보강 2천 6백이고, 인구 하한까지 걸면 이 수가 된다.
+2026-12-17 기준 **195개국, 6,227개 도시**다. OCI 전환을 준비하며 도시 사진 목록은 비웠다. `cities.tsv`는 국가 코드별로 묶고
+같은 국가 안에서 인구 내림차순, 도시 ID 순으로 정렬한다. API는 기존처럼 표시명 오름차순으로 반환한다.
+
+### 코스 생성 시 검증
+
+- 국가별 등록 도시가 최소 한 개 있어야 한다. 국가·도시의 한영 이름을 정규화한 뒤 한 국가 안에서 하나의 도시만 찾을 수 있어야 한다.
+  오스트리아와 베트남의 `빈`처럼 소속이 다르면 두 도시 모두 유지한다.
+- 새 코스는 선택한 국가의 도시만 받는다. 부분 일치, 등록되지 않은 도시, 소속이 다른 도시는 HTTP 400으로 거절한다.
+  사진의 수도·대표 도시 대체 규칙은 코스 생성에 적용하지 않는다.
+- 기준 데이터 변경으로 기존 코스를 재작성하지 않는다. AI에 보낸 국가·도시와 여행 기간이 응답에서 바뀌면 저장하지 않는다.
 
 ### 한국어 표기 정리
 
@@ -125,12 +134,15 @@ scripts/
 
 ```bash
 python3 scripts/build-location-dataset.py                     # 국가+도시 전부 (표준 라이브러리만 사용)
+python3 scripts/build-location-dataset.py --reuse-city-names  # 기존 도시 한영 표기 재사용, GeoNames로 소속과 인구 재검증
 python3 scripts/build-location-dataset.py --countries-only    # 국가만 (통화·수도 갱신, 200MB 다운로드 없음)
 python3 scripts/build-location-dataset.py --min-population 100000   # 인구 하한 변경
 python3 scripts/build-location-dataset.py --no-wikidata       # Wikidata 없이 (GeoNames·덮어쓰기만)
-python3 scripts/build-location-dataset.py --version cldr-geonames-wikidata-20261101   # 버전 문자열 지정
+python3 scripts/build-location-dataset.py --version un195-geonames-20261217-v2   # 동일 날짜에 다시 갱신하는 경우
 ```
 
+- 이번 목록은 `--reuse-city-names`로 만들었다. 기존 번역이나 수동 보정이 없는 새 도시를 더하려면 일반 모드로 갱신한다.
+  최신 원본이 필요하면 빈 경로를 `--work-dir`로 지정한다. 새 국가 코드를 추가하거나 삭제할 때는 생성기와 계약 테스트의 명단을 함께 검토한다.
 - 원본은 `build/location-dataset/`에 캐시된다(`alternateNamesV2.zip`이 200MB 가량이라 최초 실행은 오래
   걸린다). Wikidata 조회 결과도 `wikidata-ko.json`에 캐시되며, 새로 받으려면 지운다.
 - Wikidata 는 공식 SPARQL(`query.wikidata.org`)이 장애 시 분당 1회로 조이는 일이 있어 **QLever 미러**
@@ -142,31 +154,31 @@ python3 scripts/build-location-dataset.py --version cldr-geonames-wikidata-20261
 API-PREF-4 의 `recommendCity.imageUrl` 과 API-COURSE-3 의 `coverImageUrl` 폴백에 쓰는 도시 대표 사진이다.
 명세에 출처 규정이 없어 BE 에서 정했다(근거: `docs/spec-index.md` §2026-10-14).
 
-- **출처는 Pixabay 하나다.** Content License 가 저작자 표시를 요구하지 않고, API 규칙이 핫링크를 금지하는
-  대신 "쓰려면 서버에 내려받으라"고 하므로 **파일을 받아 우리 S3 에 올린다.** 출처 필드는 API 에 내보내지
-  않는다(사용자 결정). Wikidata/Commons 처럼 저작자 표시가 필요한 출처는 **한 장도 섞지 않는다** —
-  섞는 순간 출처 필드가 다시 필요해진다.
-- **대상:** 인구 20만 이상 도시 + 각국 수도(약 3,100개). 실측(2026-10-14)으로 도시명이 태그에 있는 사진은
-  관광 도시 100%, 수도 77%, 100만 이상 도시 77%, 10만 이상 41%다. 롱테일은 약하므로 앱이 **도시 → 수도 →
-  사진 있는 최다 인구 도시 → 빈 값** 순으로 폴백한다(`LocationImageService`).
+- **초기화** 시 `#version` 값을 바꾸고 열 이름을 남긴다. 다음 기동 때 `city_images`만 새 목록으로 교체한다.
+  기존 PostgreSQL에는 BE를 교체하기 전에 [도시 사진 DDL](ddl/city_images.sql)을 적용한다.
+  `s3_key`를 `object_key`로 바꾸며 새 DB에서도 같은 파일로 테이블을 생성할 수 있다.
+- **연결**은 `city_images.city_id → cities.city_id`, `cities.country_id → countries.country_id`를 따른다.
+  한 도시당 대표 사진은 최대 한 장이다. 한영 지명은 국가·도시 테이블에서만 관리한다.
+- **수집**은 인구 20만 이상 도시와 각국 수도를 대상으로 한다. Pixabay 출처와 원본 이미지 ID는 내부 추적용이다.
+  사진 조회는 도시 → 수도 → 사진 있는 최다 인구 도시 → 빈 값 순으로 처리한다(`LocationImageService`).
 - **선정 규칙:** 도시명이 태그에 **단어 단위로 완전히** 있는 사진만(퍼지 매칭 오탐 방지), 경관 키워드 태그
   우선, 그다음 좋아요 순. 상세는 `scripts/build-location-images.py` 머리말.
 - **수동 덮어쓰기:** 관광 상위 도시의 사진이 마음에 들지 않으면 TSV 의 그 행을 `source=manual` 로 바꾸고
   이미지를 직접 올린다. 스크립트는 `manual` 행을 다시 검색하지 않고 보존한다.
-- **파일 위치:** 프로필 이미지와 같은 버킷의 `locations/cities/<cityId>.jpg`. TSV 에는 키만 있고 URL 은
-  런타임에 `location.images.base-url`(기본값: 프로필 이미지 base-url) 과 합친다 — dev·prod 가 같은 TSV 를
-  쓰기 위해서다. base-url 이 비면 사진은 전부 빈 값으로 나간다.
-- 도시 데이터셋에서 빠진 도시의 사진은 `build-location-dataset.py`가 TSV 에서 지우고 버전에 `+pruned`를
-  붙인다(적재기의 고아 필터는 그대로 두되, 기동마다 경고가 나지 않도록). S3 파일은 그대로 있어도 된다.
+- **파일 위치**는 OCI Object Storage의 `locations/cities/<cityId>.jpg`다. TSV의 `objectKey`에는 이 경로만 넣는다.
+  BE는 도시 사진 전용 `LOCATION_IMAGE_BASE_URL`과 객체 키를 합친다. 공개 URL의 객체 경로 앞부분까지 설정하며
+  주소가 비어 있으면 도시 사진 URL을 생략한다. 프로필 이미지 설정과 독립적으로 관리한다.
+- 도시 데이터셋에서 빠진 도시의 사진은 `build-location-dataset.py`가 TSV 에서 지우고 버전에 `+pruned-남은행수`를
+  붙인다. 버킷의 파일은 지우지 않는다.
   인구 하한을 내려 도시가 늘면 `build-location-images.py`를 다시 돌려 사진을 받는다.
 
 ```bash
-PIXABAY_API_KEY=... python3 scripts/build-location-images.py          # 검색·다운로드 → build/location-images/images/
-aws s3 sync build/location-images/images s3://<bucket>/locations/cities --content-type image/jpeg
+python3 scripts/build-location-images.py                           # 로컬 JPG와 TSV만 생성
+python3 scripts/build-location-images.py --oci-bucket <버킷명>       # OCI CLI를 사용해 업로드까지 실행
 ```
 
-분당 100회 제한이라 약 1시간 걸린다. 검색 결과와 이미지는 작업 디렉터리에 캐시되어 중단해도 이어서 한다.
-키는 환경변수로만 받고 커밋하지 않는다. `--upload s3://...` 를 주면 끝에 `aws s3 sync` 까지 한다.
+`PIXABAY_API_KEY`는 환경변수로만 설정한다. 검색 결과와 이미지는 작업 디렉터리에 캐시된다.
+실제 버킷에 업로드한 경로와 TSV가 일치하는지 확인한 뒤 배포한다.
 
 ## 적재 동작
 
@@ -196,12 +208,11 @@ aws s3 sync build/location-images/images s3://<bucket>/locations/cities --conten
 
 ## 알려진 한계
 
-- **한국어명이 없는 도시는 데이터셋에 없다.** 인구 5만 이상인데 빠진 도시가 5,800개쯤 된다(대부분 중국·
-  인도·브라질의 비관광 도시). `missing-ko.tsv`에서 보이는 여행지는 덮어쓰기로 살린다.
-- **인구 5만 미만 소도시**는 덮어쓰기 파일에 적은 것만 있다. 인터라켄·할슈타트처럼 15,000명 미만은
-  `cities15000`에 아예 없어 더 촘촘한 목록(`cities5000`)이 필요하다.
+- **한국어명이 없는 도시는 데이터셋에 없다.** 일반 모드의 `missing-ko.tsv`에서 보이는 여행지는 덮어쓰기로 살린다.
+- **인구 5만 미만 소도시**는 수도와 수동 보정 목록에 있는 곳을 포함한다. 인터라켄은 소도시 원본
+  `cities5000`과 수동 보정을 함께 사용한다. 원본에 없는 도시는 이름만 적어도 추가되지 않는다.
 - **검색은 접두어 일치다**(명세). "쿄"로 도쿄를 찾을 수 없고, 초성 검색도 없다.
-- **국가별 전체 목록은 페이지네이션이 없다**(명세). 인구 하한 덕에 가장 큰 미국이 760개 안팎이다.
+- **국가별 전체 목록은 페이지네이션이 없다**(명세). 이 버전에서 가장 긴 목록은 인도 696개다.
 - 한 나라 안 동명 도시는 하나만 남아, 인구가 적은 쪽(프랑크푸르트안데어오데르)은 고를 수 없다.
 - 코스에 저장된 목적지 이름은 입력 당시 언어·표기 그대로다. 사용자가 언어를 바꿔도 옛 코스의 목적지는
   바뀌지 않고, 접미사를 떼기 전의 `부산광역시`도 그대로 보인다(명세에 `cityId`가 없어 다시 그릴 근거가

@@ -46,8 +46,12 @@ public class UserLanguageService implements UserLanguageReader {
     public String updateLanguage(UUID userId, String language) {
         String code = languages.normalize(language)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNSUPPORTED_LANGUAGE));
-        User user = userRepository.findById(userId)
+        // 다른 기기에서 탈퇴를 진행 중이면 커밋 후 상태를 재확인한다.
+        User user = userRepository.findForUpdateById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        if (!user.isActive()) {
+            throw new BusinessException(user.isWithdrawn() ? ErrorCode.ACCOUNT_WITHDRAWN : ErrorCode.UNAUTHORIZED);
+        }
         user.updateLanguage(code);
         return code;
     }

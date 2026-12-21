@@ -1,5 +1,6 @@
 package com.soma.yeolo.auth.service;
 
+import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.auth.client.AppleOAuthClient;
 import com.soma.yeolo.auth.client.GoogleOAuthClient;
 import com.soma.yeolo.auth.client.dto.AppleUserInfo;
@@ -13,15 +14,18 @@ import com.soma.yeolo.course.service.RecentCourseReader;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.security.JwtTokenProvider;
-import com.soma.yeolo.global.security.JwtTokenProvider.GeneratedToken;
+import com.soma.yeolo.global.security.SessionIdentity;
 import com.soma.yeolo.preference.service.UserMbtiReader;
 import com.soma.yeolo.tasteprofile.service.port.TasteProfileRepository;
 import com.soma.yeolo.user.domain.Provider;
 import com.soma.yeolo.user.entity.User;
 import com.soma.yeolo.user.service.OAuthUserInfo;
 import com.soma.yeolo.user.service.UserService;
+import io.jsonwebtoken.JwtException;
+import java.sql.SQLException;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -43,33 +47,31 @@ public class AuthService {
     private final TasteProfileRepository tasteProfileRepository;
     private final RecentCourseReader recentCourseReader;
 
-    public GoogleLoginResponse loginWithGoogle(GoogleLoginRequest request) {
+    public GoogleLoginResponse loginWithGoogle(GoogleLoginRequest request, ClientPlatform platform) {
         // 1. Google 인증 (외부 호출 — 트랜잭션 밖). 이메일 미검증은 인증 실패(401)로 본다.
-        GoogleUserInfo google = googleOAuthClient.authenticate(request.code(), request.redirectUri());
+        GoogleUserInfo google = googleOAuthClient.authenticate(request.code(), request.redirectUri(), platform);
         if (google.emailVerified() == null || !google.emailVerified()) {
             throw new BusinessException(ErrorCode.GOOGLE_AUTH_FAILED);
         }
 
         // 2. 사용자 생성/조회
-        User user = userService.upsertOnOAuthLogin(new OAuthUserInfo(
+        User user = resolveUser(new OAuthUserInfo(
                 Provider.GOOGLE, google.sub(), google.email(), google.name(), google.picture()));
 
         // 3. JWT 발급 + Refresh Token 저장
-        String accessToken = jwtTokenProvider.createAccessToken(user.getId());
-        GeneratedToken refresh = jwtTokenProvider.createRefreshToken(user.getId());
-        refreshTokenService.issue(user.getId(), refresh.token(), refresh.expiresAt());
+        TokenRefreshResponse tokens = refreshTokenService.issue(user.getId(), platform);
 
         // 4. 응답 구성 (온보딩 유도 여부·최근 코스 포함)
         return GoogleLoginResponse.from(user, resolveDoOnboarding(user.getId()),
                 recentCourseReader.findRecentCourseId(user.getId()).orElse(null),
-                accessToken, refresh.token());
+                tokens.accessToken(), tokens.refreshToken());
     }
 
-    public AppleLoginResponse loginWithApple(AppleLoginRequest request) {
+    public AppleLoginResponse loginWithApple(AppleLoginRequest request, ClientPlatform platform) {
         // 1. Apple 인증 (외부 호출 — 트랜잭션 밖). id_token 검증 후 사용자 식별 정보를 추출한다.
         //    email_verified가 명시적으로 false면 인증 실패(401)로 본다(미제공/true는 통과).
         AppleUserInfo apple = appleOAuthClient.authenticate(
-                request.code(), request.redirectUri(), request.idToken());
+                request.code(), request.redirectUri(), request.idToken(), platform);
         if (apple.emailVerified() != null && !apple.emailVerified()) {
             throw new BusinessException(ErrorCode.APPLE_AUTH_FAILED);
         }
@@ -77,18 +79,29 @@ public class AuthService {
         // 2. 사용자 생성/조회. Apple은 id_token에 이름/프로필 이미지를 제공하지 않아 null로 둔다
         //    (가입 직후 null → 앱이 프로필 등록 화면으로 유도, DOM-1). 재로그인 시 이 null은
         //    무시되므로 사용자가 채운 값을 지우지 않는다(User.updateOnLogin).
-        User user = userService.upsertOnOAuthLogin(new OAuthUserInfo(
+        User user = resolveUser(new OAuthUserInfo(
                 Provider.APPLE, apple.sub(), apple.email(), null, null));
 
         // 3. JWT 발급 + Refresh Token 저장
-        String accessToken = jwtTokenProvider.createAccessToken(user.getId());
-        GeneratedToken refresh = jwtTokenProvider.createRefreshToken(user.getId());
-        refreshTokenService.issue(user.getId(), refresh.token(), refresh.expiresAt());
+        TokenRefreshResponse tokens = refreshTokenService.issue(user.getId(), platform);
 
         // 4. 응답 구성 (온보딩 유도 여부·최근 코스 포함)
         return AppleLoginResponse.from(user, resolveDoOnboarding(user.getId()),
                 recentCourseReader.findRecentCourseId(user.getId()).orElse(null),
-                accessToken, refresh.token());
+                tokens.accessToken(), tokens.refreshToken());
+    }
+
+    private User resolveUser(OAuthUserInfo info) {
+        try {
+            return userService.upsertOnOAuthLogin(info);
+        } catch (DataIntegrityViolationException e) {
+            // 최초 동시 로그인은 잠글 계정이 없어 (provider, provider_user_id) INSERT가 경합한다.
+            // 앞선 요청이 커밋한 계정을 새 트랜잭션에서 한 번만 조회한다. 인가 코드는 재사용하지 않는다.
+            if (e.getMostSpecificCause() instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                return userService.upsertOnOAuthLogin(info);
+            }
+            throw e;
+        }
     }
 
     /**
@@ -110,39 +123,26 @@ public class AuthService {
                 && !tasteProfileRepository.existsByUserId(userId);
     }
 
-    /**
-     * 토큰 재발급 (API-AUTH-3): Refresh Token을 검증하고 Access/Refresh를 함께 재발급한다.
-     *
-     * <p>새 Refresh Token으로 회전시켜 저장하므로 방금 쓴 토큰은 즉시 무효가 된다(재사용 차단).
-     * 검증 실패 사유(서명 위조·만료·용도 불일치·이미 무효화됨)는 모두 같은 401로 응답한다 —
-     * 어느 쪽으로 틀렸는지 알려 주면 유효한 토큰을 찾는 데 단서가 되기 때문이다.
-     *
-     * <p>탈퇴·로그아웃한 사용자는 저장된 Refresh Token이 지워져 {@code matches}에서 걸린다.
-     * 즉 저장 레코드의 존재 자체가 "살아 있는 세션"의 근거이므로 별도 사용자 상태 조회는 하지 않는다.
-     */
+    /** API-AUTH-3. JWT가 유효한 경우에만 세션 종료와 계정 탈퇴를 구분한다. */
     public TokenRefreshResponse refresh(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
-        UUID userId;
+        SessionIdentity session;
         try {
-            userId = jwtTokenProvider.parseRefreshTokenUserId(refreshToken);
-        } catch (Exception e) {
+            session = jwtTokenProvider.parseRefreshToken(refreshToken);
+        } catch (JwtException | IllegalArgumentException e) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-        if (!refreshTokenService.matches(userId, refreshToken)) {
-            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
-        }
-
-        String accessToken = jwtTokenProvider.createAccessToken(userId);
-        GeneratedToken refresh = jwtTokenProvider.createRefreshToken(userId);
-        refreshTokenService.issue(userId, refresh.token(), refresh.expiresAt());
-        return new TokenRefreshResponse(accessToken, refresh.token());
+        return refreshTokenService.rotate(session, refreshToken);
     }
 
-    /** 로그아웃 (API-AUTH-4): 사용자의 Refresh Token을 무효화해 세션을 종료한다. */
-    public void logout(UUID userId) {
-        refreshTokenService.revoke(userId);
+    public void logout(SessionIdentity session) {
+        refreshTokenService.logout(session);
+    }
+
+    public void logoutAll(SessionIdentity session) {
+        refreshTokenService.logoutAll(session);
     }
 }

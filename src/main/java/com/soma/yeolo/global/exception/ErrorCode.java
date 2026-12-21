@@ -11,13 +11,21 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum ErrorCode {
 
+    INVALID_JOB_ID(HttpStatus.BAD_REQUEST, "작업 ID 형식이 올바르지 않습니다."),
+    JOB_KEY_CONFLICT(HttpStatus.CONFLICT, "같은 작업 ID에 다른 작업 종류 또는 요청 본문을 사용할 수 없습니다."),
+    JOB_NOT_FOUND(HttpStatus.NOT_FOUND, "재연결할 작업을 찾을 수 없습니다."),
+
+    APP_UPDATE_REQUIRED(HttpStatus.UPGRADE_REQUIRED, "최신 버전으로 업데이트해주세요."),
+    INVALID_CLIENT_PLATFORM(HttpStatus.BAD_REQUEST, "X-Client-Platform은 ios, android, web 중 하나여야 합니다."),
+    INVALID_REDIRECT_URI(HttpStatus.BAD_REQUEST, "리다이렉트 URI가 유효하지 않습니다."),
+
     // Auth / Google OAuth (API-AUTH-1)
-    INVALID_GOOGLE_CODE(HttpStatus.BAD_REQUEST, "인가 코드가 유효하지 않습니다."),
+    INVALID_GOOGLE_CODE(HttpStatus.BAD_REQUEST, "유효하지 않은 Google OAuth 인가 코드입니다."),
     GOOGLE_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "Google 인증에 실패했습니다."),
     GOOGLE_AUTH_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Google 인증 처리 중 오류가 발생했습니다."),
 
     // Auth / Apple OAuth (API-AUTH-2)
-    INVALID_APPLE_CODE(HttpStatus.BAD_REQUEST, "인가 코드가 유효하지 않습니다."),
+    INVALID_APPLE_CODE(HttpStatus.BAD_REQUEST, "유효하지 않은 Apple OAuth 인가 코드입니다."),
     APPLE_AUTH_FAILED(HttpStatus.UNAUTHORIZED, "Apple 인증에 실패했습니다."),
     APPLE_AUTH_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Apple 인증 처리 중 오류가 발생했습니다."),
 
@@ -25,7 +33,10 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Refresh Token이 유효하지 않거나 만료되었습니다."),
 
     // Auth / JWT (보호 리소스 공통)
-    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요하거나 토큰이 만료되었습니다."),
+    ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "Access Token이 만료되었습니다."),
+    SESSION_REVOKED(HttpStatus.UNAUTHORIZED, "로그인 세션이 종료되었습니다."),
+    ACCOUNT_WITHDRAWN(HttpStatus.UNAUTHORIZED, "탈퇴한 계정입니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
 
     // 사용자 선호 - MBTI (API-PREF-1 / FUN-8)
     INVALID_MBTI(HttpStatus.BAD_REQUEST, "MBTI 입력값을 확인해주세요."),
@@ -41,6 +52,7 @@ public enum ErrorCode {
     // 구현하지 않는다(발생시킬 입력이 없다).
     PROFILE_IMAGE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "프로필 이미지 용량이 너무 큽니다."),
     UNSUPPORTED_PROFILE_IMAGE_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 이미지 형식입니다."),
+    PROFILE_IMAGE_READ_FAILED(HttpStatus.BAD_GATEWAY, "프로필 이미지를 불러오지 못했습니다."),
     PROFILE_IMAGE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "프로필 이미지 저장에 실패했습니다."),
     // 회원탈퇴(API-USER-2)의 개인정보 파기 실패. 명세의 500(서버 오류)으로 노출한다.
     PROFILE_IMAGE_DELETE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "프로필 이미지 파기에 실패했습니다."),
@@ -104,6 +116,17 @@ public enum ErrorCode {
 
     private final HttpStatus httpStatus;
     private final String message;
+
+    public record SessionDetails(String code) {}
+
+    /** OAuth 실패, 미인증, 서명·용도를 확인하지 못한 토큰에는 세션 정보를 노출하지 않는다. */
+    public SessionDetails sessionDetails() {
+        return switch (this) {
+            case ACCESS_TOKEN_EXPIRED, SESSION_REVOKED, ACCOUNT_WITHDRAWN, INVALID_REFRESH_TOKEN ->
+                    new SessionDetails(name());
+            default -> null;
+        };
+    }
 
     /**
      * 검증 애너테이션(컴파일 타임 상수가 필요)과 에러 코드가 같은 문구를 쓰도록 한 곳에 둔다.

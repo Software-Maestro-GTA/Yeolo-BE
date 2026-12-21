@@ -4,15 +4,15 @@
 출처
   - 사진        : Pixabay API (https://pixabay.com/api/docs/) — Content License 는 저작자 표시가
                   필요 없고, API 규칙은 핫링크를 금지하는 대신 "쓰려면 서버에 내려받으라"고 한다.
-                  그래서 URL 이 아니라 **파일을 받아 우리 S3 에 올린다**. 출처 필드는 API 에 내보내지
+                  파일을 받아 OCI Object Storage에 올린다. 출처 필드는 API 에 내보내지
                   않는다(사용자 결정, docs/spec-index.md). Wikidata 등 저작자 표시가 필요한 출처는
                   한 장이라도 섞지 않는다 — 섞는 순간 출처 필드가 다시 필요해진다.
-  - 도시 영문명 : GeoNames cities15000 (asciiname) — Pixabay 검색어로 쓴다
+  - 도시 영문명 : GeoNames cities5000 (asciiname) — Pixabay 검색어로 쓴다
   - 국가 영문명 : CLDR en/territories.json — 검색어에 붙여 동명 도시를 가른다
 
 산출물
-  src/main/resources/data/locations/city_images.tsv : cityId  s3Key  source  sourceId
-  <work-dir>/images/<cityId>.jpg                     : S3 에 올릴 파일 (저장소에는 넣지 않는다)
+  src/main/resources/data/locations/city_images.tsv : cityId  objectKey  source  sourceId
+  <work-dir>/images/<cityId>.jpg                     : 버킷에 올릴 파일 (저장소에는 넣지 않는다)
 
 대상
   cities.tsv 의 도시 중 인구 --min-population(기본 200,000) 이상 + 각국 수도(GeoNames PPLC).
@@ -33,10 +33,9 @@
 
 사용법
   PIXABAY_API_KEY=... python3 scripts/build-location-images.py [--min-population 200000]
-      [--work-dir build/location-images] [--limit N] [--upload s3://<bucket>/locations/cities]
+      [--work-dir build/location-images] [--limit N] [--oci-bucket <bucket>]
 
-  --upload 를 주면 끝에 `aws s3 sync` 로 올린다(AWS CLI 와 자격증명 필요). 주지 않으면 파일만 남기므로
-  나중에 직접 올린다:  aws s3 sync <work-dir>/images s3://<bucket>/locations/cities --content-type image/jpeg
+  --oci-bucket을 주면 OCI CLI로 JPG를 locations/cities/에 올린다. 생략하면 로컬 파일만 만든다.
 
   Pixabay 는 분당 100회 제한이라 3,000개 도시에 약 1시간 걸린다. 받은 이미지와 검색 결과는 work-dir 에
   캐시되어 중단 후 다시 실행하면 이어서 한다. 표준 라이브러리만 사용한다.
@@ -48,15 +47,17 @@ import datetime
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
-GEONAMES_CITIES = "https://download.geonames.org/export/dump/cities15000.zip"
+GEONAMES_CITIES = "https://download.geonames.org/export/dump/cities5000.zip"
 CLDR_TERRITORIES_EN = (
     "https://raw.githubusercontent.com/unicode-org/cldr-json/main/"
     "cldr-json/cldr-localenames-full/main/en/territories.json"
@@ -68,7 +69,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(REPO_ROOT, "src", "main", "resources", "data", "locations")
 CITIES_TSV = os.path.join(DATA_DIR, "cities.tsv")
 OUT_TSV = os.path.join(DATA_DIR, "city_images.tsv")
-S3_KEY_PREFIX = "locations/cities"
+OBJECT_KEY_PREFIX = "locations/cities"
 SOURCE_PIXABAY = "pixabay"
 
 # 경관 사진을 우선하기 위한 태그 키워드. 하나라도 태그에 포함되면 "경관" 후보로 본다.
@@ -93,10 +94,10 @@ def download(url, dest):
 
 
 def load_geonames(work_dir):
-    """cities15000 → {geonameid: (asciiname, countryCode, isCapital)}"""
-    path = download(GEONAMES_CITIES, os.path.join(work_dir, "cities15000.zip"))
+    """cities5000 → {geonameid: (asciiname, countryCode, isCapital)}"""
+    path = download(GEONAMES_CITIES, os.path.join(work_dir, "cities5000.zip"))
     result = {}
-    with zipfile.ZipFile(path) as z, z.open("cities15000.txt") as raw:
+    with zipfile.ZipFile(path) as z, z.open("cities5000.txt") as raw:
         for line in io.TextIOWrapper(raw, encoding="utf-8"):
             cols = line.rstrip("\n").split("\t")
             if len(cols) < 15:
@@ -127,10 +128,10 @@ def read_tsv(path):
 
 def select_targets(min_population, geonames):
     targets = []
-    for city_id, _name_ko, _country, population in read_tsv(CITIES_TSV):
+    for city_id, _name_ko, _name_en, country, population in read_tsv(CITIES_TSV):
         info = geonames.get(city_id)
-        if info is None:
-            continue
+        if info is None or info[1] != country:
+            sys.exit(f"GeoNames 도시 소속 확인 필요: {country}/{city_id}")
         if int(population) >= min_population or info[2]:
             targets.append(city_id)
     return targets
@@ -241,7 +242,7 @@ def write_tsv(path, version, rows):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(f"#version\t{version}\n")
-        f.write("# cityId\ts3Key\tsource\tsourceId\n")
+        f.write("# cityId\tobjectKey\tsource\tsourceId\n")
         writer = csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE,
                             escapechar=None)
         for row in rows:
@@ -256,8 +257,10 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="앞에서 N개 도시만 처리(점검용)")
     parser.add_argument("--version", default=None,
                         help="데이터셋 버전 (기본: pixabay-YYYYMMDD-<행 수>; 같은 날 재생성해도 행 수가 다르면 재적재된다)")
-    parser.add_argument("--upload", default=None, help="s3://<bucket>/<prefix> — 끝에 aws s3 sync")
+    parser.add_argument("--oci-bucket", help="업로드할 OCI 버킷 이름. 생략하면 로컬 파일만 생성")
     args = parser.parse_args()
+    if args.oci_bucket and not shutil.which("oci"):
+        parser.error("--oci-bucket을 사용하려면 OCI CLI가 필요합니다")
 
     api_key = os.environ.get("PIXABAY_API_KEY")
     if not api_key:
@@ -284,7 +287,7 @@ def main():
         print(f"  기존 {len(existing)}건 (수동 지정 {len(manual)}건 보존)")
 
     print("2/3 Pixabay 검색·다운로드")
-    rows, found, started = dict(existing), 0, time.time()
+    rows, selected_files, started = dict(existing), [], time.time()
     for i, city_id in enumerate(targets, 1):
         if city_id in manual:
             continue
@@ -301,10 +304,11 @@ def main():
         except Exception as e:  # 한 장 실패로 전체를 멈추지 않는다
             print(f"  이미지 다운로드 실패 {city_id} ({ascii_name}): {e}")
             continue
-        rows[city_id] = [city_id, f"{S3_KEY_PREFIX}/{city_id}.jpg", SOURCE_PIXABAY, str(hit["id"])]
-        found += 1
+        rows[city_id] = [city_id, f"{OBJECT_KEY_PREFIX}/{city_id}.jpg", SOURCE_PIXABAY, str(hit["id"])]
+        selected_files.append(dest)
         if i % 100 == 0:
-            print(f"  {i}/{len(targets)} 처리, 사진 {found}건, {time.time() - started:.0f}초", flush=True)
+            print(f"  {i}/{len(targets)} 처리, 사진 {len(selected_files)}건, {time.time() - started:.0f}초", flush=True)
+    found = len(selected_files)
     print(f"  사진 확보 {found}건 / 대상 {len(targets)}개 ({100 * found // max(len(targets), 1)}%)")
 
     print("3/3 TSV 작성")
@@ -315,15 +319,18 @@ def main():
         for value in row:
             if "\t" in value or "\n" in value or not value.strip():
                 sys.exit(f"오류: 탭/개행/빈 값이 있다: {row}")
+    if args.oci_bucket and selected_files:
+        # 기존 캐시에 있는 다른 도시나 수동 지정 이미지를 업로드하지 않는다.
+        with tempfile.TemporaryDirectory(dir=args.work_dir) as upload_dir:
+            for path in selected_files:
+                os.link(path, os.path.join(upload_dir, os.path.basename(path)))
+            subprocess.run([
+                "oci", "os", "object", "bulk-upload", "--bucket-name", args.oci_bucket,
+                "--src-dir", upload_dir, "--object-prefix", OBJECT_KEY_PREFIX + "/",
+                "--content-type", "image/jpeg",
+            ], check=True)
     write_tsv(OUT_TSV, version, ordered)
     print(f"  생성: {OUT_TSV} ({len(ordered)}건, version={version})")
-
-    if args.upload:
-        print(f"업로드: aws s3 sync {images_dir} {args.upload}")
-        subprocess.run(["aws", "s3", "sync", images_dir, args.upload.rstrip("/"),
-                        "--content-type", "image/jpeg", "--exclude", "*.part"], check=True)
-    else:
-        print(f"업로드는 직접: aws s3 sync {images_dir} s3://<bucket>/{S3_KEY_PREFIX} --content-type image/jpeg")
     print("완료")
 
 

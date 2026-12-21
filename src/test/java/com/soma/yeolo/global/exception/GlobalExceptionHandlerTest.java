@@ -38,19 +38,19 @@ class GlobalExceptionHandlerTest {
     /**
      * 경로 변수의 타입 변환 실패는 catch-all에 걸리면 500이 된다. 잘못된 입력은 장애가 아니므로
      * 명세의 400으로 내려가는지, 메시지가 어느 값이 문제인지 알려주는지 확인한다
-     * (API-PLACE-1: "잘못된 placeId").
+     * (API-COURSE-2: "잘못된 courseId").
      */
     @Test
     void 경로_변수_형식_오류는_500이_아니라_400_봉투로_응답한다() {
         MethodArgumentTypeMismatchException e = new MethodArgumentTypeMismatchException(
-                "not-a-uuid", UUID.class, "placeId", null, new IllegalArgumentException());
+                "not-a-uuid", UUID.class, "courseId", null, new IllegalArgumentException());
 
         ResponseEntity<ApiResponse<Void>> response = handler.handleTypeMismatch(e, new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().status()).isEqualTo(400);
-        assertThat(response.getBody().message()).isEqualTo("잘못된 placeId 입니다.");
+        assertThat(response.getBody().message()).isEqualTo("잘못된 courseId 입니다.");
         assertThat(response.getBody().data()).isNull();
     }
 
@@ -76,7 +76,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void 비즈니스_예외는_ErrorCode의_상태와_메시지를_그대로_내보낸다() {
-        ResponseEntity<ApiResponse<Void>> response =
+        ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> response =
                 handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -88,7 +88,7 @@ class GlobalExceptionHandlerTest {
     /** #107: 봉투는 요청 Accept 와 무관하게 JSON 으로 고정된다. */
     @Test
     void 봉투의_Content_Type은_JSON으로_고정된다() {
-        ResponseEntity<ApiResponse<Void>> response =
+        ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> response =
                 handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST), new MockHttpServletResponse());
 
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);

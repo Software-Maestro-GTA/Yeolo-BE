@@ -9,6 +9,6 @@ import java.util.UUID;
  */
 public interface RefreshTokenRevoker {
 
-    /** 사용자의 Refresh Token을 무효화한다. 없으면 무시(멱등). */
+    /** 사용자의 모든 세션을 폐기한다. 없으면 무시(멱등). */
     void revoke(UUID userId);
 }

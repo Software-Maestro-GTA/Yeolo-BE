@@ -7,15 +7,15 @@
 출처
   - 국가 표시명   : CLDR (unicode-org/cldr-json, ko·en/territories.json)
   - 국가 통화     : CLDR supplemental/currencyData.json (영토→통화) + ko/currencies.json (기호)
-  - 국가 수도     : GeoNames cities15000 의 feature code PPLC (여럿이면 인구 최다)
-  - 도시 목록     : GeoNames cities15000 (인구 15,000명 이상) 중 아래 §선정 규칙을 통과한 것
+  - 국가 범위     : 유엔 회원국 193개국과 비회원 옵서버 2개국(교황청·팔레스타인)
+  - 국가 수도     : GeoNames cities5000 의 feature code PPLC (여럿이면 인구 최다)
+  - 도시 목록     : GeoNames cities5000 중 아래 §선정 규칙을 통과한 것
   - 도시 한국어명 : 덮어쓰기 파일 > GeoNames alternateNamesV2 (isolanguage=ko) > Wikidata ko 라벨
                     (P1566 GeoNames ID 로 연결, QLever 미러로 조회)
   - 도시 영문명   : 덮어쓰기 파일 > GeoNames alternateNamesV2 (isolanguage=en) > GeoNames name > asciiname
 
 선정 규칙 (도시)
-  0. GeoNames feature code 가 PPLX(도시의 일부 — 푸둥·코파카바나·두바이 마리나 같은 구역)면 뺀다.
-     여행 목적지로 고르는 단위가 아니고, 한국어명이 있어도 "시흥동"처럼 동 이름이 도시 목록에 섞인다.
+  0. 지원 국가 안의 도시만 남긴다. 구역, 과거 지명, 확인된 역·동네는 제외한다.
   1. 한국어명이 있어야 한다. 세 출처 어디에도 없으면 뺀다(작업 디렉터리의 missing-ko.tsv 에 남긴다 —
      여행지가 보이면 덮어쓰기 파일에 적어 살린다).
   2. 인구가 --min-population(기본 50,000) 이상이어야 한다. 각국 수도와 덮어쓰기 파일의 도시는 예외다.
@@ -51,10 +51,11 @@
 코스 상세의 exRateIcon(API-COURSE-2, #100)이 이 기호를 그대로 내려보낸다.
 
 사용법
-  python3 scripts/build-location-dataset.py [--version <문자열>] [--work-dir <경로>] [--countries-only]
+  python3 scripts/build-location-dataset.py [--version <문자열>] [--work-dir <경로>] [--countries-only | --reuse-city-names]
                                             [--min-population N] [--no-wikidata] [--overrides <경로>]
 
   --countries-only 는 countries.tsv 만 다시 만든다(200MB 짜리 alternateNamesV2 를 받지 않는다).
+  --reuse-city-names 는 기존 한영 표기만 재사용하고 도시 소속, 인구, 수도는 GeoNames로 다시 검증한다.
   국가만 바뀌어도 앱은 도시를 함께 재적재하므로(country_name_ko 사본) cities.tsv 는 그대로 둬도 된다.
 
 alternateNamesV2.zip 이 200MB 가량이라 최초 실행은 시간이 걸린다. 작업 디렉터리에 받아 둔 파일이
@@ -79,7 +80,7 @@ CLDR_BASE = "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-j
 CLDR_TERRITORIES = CLDR_BASE + "cldr-localenames-full/main/{lang}/territories.json"
 CLDR_CURRENCY_DATA = CLDR_BASE + "cldr-core/supplemental/currencyData.json"
 CLDR_CURRENCIES_KO = CLDR_BASE + "cldr-numbers-full/main/ko/currencies.json"
-GEONAMES_CITIES = "https://download.geonames.org/export/dump/cities15000.zip"
+GEONAMES_CITIES = "https://download.geonames.org/export/dump/cities5000.zip"
 GEONAMES_ALT_NAMES = "https://download.geonames.org/export/dump/alternateNamesV2.zip"
 # Wikidata 공식 SPARQL(query.wikidata.org)은 장애 시 분당 1회로 조이는 일이 있어 QLever 미러를 기본으로 쓴다.
 # 같은 SPARQL 이므로 --wikidata-endpoint 로 바꿀 수 있다.
@@ -93,10 +94,23 @@ DEFAULT_OVERRIDES = os.path.join(REPO_ROOT, "scripts", "location-name-overrides.
 LANGS = ("ko", "en")
 DEFAULT_MIN_POPULATION = 50_000
 
-# CLDR 은 국가가 아닌 지역(대륙·"세계"·EU 등)도 같은 파일에 담는다. 국가 코드는 알파벳 2글자이므로
-# 숫자 코드(001=세계, 150=유럽 …)를 걸러내면 대부분 정리된다. 아래는 알파벳 2글자지만 ISO 3166-1
-# 국가가 아니거나(EU/EZ/UN) 여행지로서 의미가 없는 코드다.
-NON_COUNTRY_CODES = {"EU", "EZ", "UN", "QO", "ZZ", "XA", "XB"}
+# https://www.un.org/en/about-us/member-states
+# https://www.un.org/en/about-us/non-member-states
+UN_MEMBERS = frozenset("""
+AD AE AF AG AL AM AO AR AT AU AZ
+BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ
+CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ
+DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FR
+GA GB GD GE GH GM GN GQ GR GT GW GY HN HR HT HU
+ID IE IL IN IQ IR IS IT JM JO JP
+KE KG KH KI KM KN KP KR KW KZ LA LB LC LI LK LR LS LT LU LV LY
+MA MC MD ME MG MH MK ML MM MN MR MT MU MV MW MX MY MZ
+NA NE NG NI NL NO NP NR NZ OM PA PE PG PH PK PL PT PW PY
+QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ
+TD TG TH TJ TL TM TN TO TR TT TV TZ UA UG US UY UZ
+VC VE VN VU WS YE ZA ZM ZW
+""".split())
+DESTINATION_COUNTRIES = UN_MEMBERS | {"PS", "VA"}
 
 # 붙여 쓴 "시"·"현"을 떼는 나라. 다른 나라의 "…시"는 지명의 일부일 가능성이 높다(마라케시·트빌리시).
 CJK_SUFFIX_COUNTRIES = {"KR", "KP", "JP", "CN", "TW", "HK", "MO"}
@@ -104,8 +118,13 @@ SPACED_SUFFIX = re.compile(r"^(.+?)\s+(시|현|주)$")
 JOINED_SUFFIX = re.compile(r"^(.+?)(특별자치시|특별자치도|특별시|광역시|직할시|시|현)$")
 # "군"(郡)은 한국만 뗀다 — 일본의 "군"은 도시 단위가 아니고, 다른 나라에서는 지명의 일부다.
 KR_COUNTY_SUFFIX = re.compile(r"^(.+?)군$")
-# 도시의 일부(구역)를 뜻하는 GeoNames feature code. 덮어쓰기 파일의 도시는 예외다.
-EXCLUDED_FEATURE_CODES = {"PPLX"}
+EXCLUDED_FEATURE_CODES = {"PPLX", "PPLH", "PPLL"}
+# GeoNames에는 일반 거주지로도 등록된 하위 행정구역이 있다. 다른 나라의 동명 도시는 보존한다.
+EXCLUDED_CITY_IDS = {
+    "5110302", "5125771", "5110266", "5139568", "5133273",  # 뉴욕 5개 자치구
+    "8715035", "1863293", "7026785", "6138791",  # 나카노구, 하마키타구, 짜뚜짝, 생미셸
+    "1802656", "2036597", "1279715",  # 룽강구, 자거다치구, 쌍주쯔구
+}
 # 영문명의 행정 접미사: GeoNames 영어 별명이 "Goyang-si"·"Tottori-shi"처럼 로마자 접미사를 단 경우.
 EN_SUFFIX_COUNTRIES = {"KR", "JP"}
 EN_SUFFIX = re.compile(r"^(.+?)-(si|shi)$")
@@ -136,14 +155,10 @@ def load_country_names(work_dir, lang):
 
     names = {}
     for code, name in territories.items():
-        # "US-alt-short" 같은 변형 키는 버리고 기본 표기만 쓴다.
-        if "-alt-" in code:
-            continue
-        if len(code) != 2 or not code.isalpha():
-            continue
-        if code.upper() in NON_COUNTRY_CODES:
-            continue
-        names[code.upper()] = name
+        if code in DESTINATION_COUNTRIES:
+            names[code] = name
+    if missing := DESTINATION_COUNTRIES - names.keys():
+        sys.exit(f"오류: CLDR {lang} 국가명 누락 {sorted(missing)}")
     return names
 
 
@@ -171,13 +186,19 @@ def load_currencies(work_dir):
 
 
 def read_geonames_cities(work_dir):
-    """cities15000 → [(geonameid, name, asciiname, featureCode, countryCode, population)]"""
-    path = download(GEONAMES_CITIES, os.path.join(work_dir, "cities15000.zip"))
+    """cities5000 → [(geonameid, name, asciiname, featureCode, countryCode, population)]"""
+    path = download(GEONAMES_CITIES, os.path.join(work_dir, "cities5000.zip"))
     rows = []
-    with zipfile.ZipFile(path) as z, z.open("cities15000.txt") as raw:
+    with zipfile.ZipFile(path) as z, z.open("cities5000.txt") as raw:
         for line in io.TextIOWrapper(raw, encoding="utf-8"):
             cols = line.rstrip("\n").split("\t")
-            if len(cols) < 15:
+            if len(cols) < 15 or cols[8] not in DESTINATION_COUNTRIES:
+                continue
+            if cols[7] in EXCLUDED_FEATURE_CODES or cols[0] in EXCLUDED_CITY_IDS:
+                continue
+            if cols[8] == "SG" and cols[7] != "PPLC":
+                continue
+            if cols[8] == "FR" and re.match(r"Paris \d{1,2}\b", cols[1]):
                 continue
             rows.append((cols[0], cols[1], cols[2], cols[7], cols[8], int(cols[14] or 0)))
     return rows
@@ -195,15 +216,9 @@ def pick_capitals(geonames_rows):
     return {code: gid for code, (_, gid) in best.items()}
 
 
-def read_city_ids(path):
-    ids = set()
-    if not os.path.exists(path):
-        return ids
+def read_existing_cities(path):
     with open(path, encoding="utf-8") as f:
-        for line in f:
-            if line and not line.startswith("#"):
-                ids.add(line.split("\t", 1)[0])
-    return ids
+        return [line.rstrip("\n").split("\t") for line in f if line.strip() and not line.startswith("#")]
 
 
 def load_alternate_names(work_dir, geoname_ids):
@@ -386,7 +401,8 @@ def dedupe_same_names(cities, overrides):
     return cities
 
 
-def build_cities(geonames_rows, country_names, alt_names, wikidata_ko, overrides, capitals, min_population):
+def build_cities(geonames_rows, country_names, alt_names, wikidata_ko, overrides, capitals, min_population,
+                 *, reuse_names=False):
     """→ (cities, missing) — cities: [(cityId, nameKo, nameEn, countryId, population)],
     missing: 한국어명이 없어 뺀 도시 중 인구 하한 이상인 것 [(cityId, name, countryId, population)]."""
     capital_ids = set(capitals.values())
@@ -397,8 +413,6 @@ def build_cities(geonames_rows, country_names, alt_names, wikidata_ko, overrides
         if country not in country_codes:
             continue
         forced = gid in overrides
-        if feature in EXCLUDED_FEATURE_CODES and not forced:
-            continue
         if population < min_population and gid not in capital_ids and not forced:
             continue
         override_ko, override_en = overrides.get(gid, (None, None))
@@ -407,18 +421,19 @@ def build_cities(geonames_rows, country_names, alt_names, wikidata_ko, overrides
             if population >= min_population or forced or gid in capital_ids:
                 missing.append((gid, name, country, population))
             continue
-        if not override_ko:
+        # 이미 정리한 이름에 접미사 제거를 또 적용하면 "도요하시"가 "도요하"로 잘린다.
+        if not override_ko and not reuse_names:
             name_ko = normalize_korean_city_name(name_ko, country, country_keys)
         name_en = override_en or alt_names["en"].get(gid) or name or ascii_name
-        if not override_en:
+        if not override_en and not reuse_names:
             name_en = normalize_english_city_name(name_en, country)
         cities.append((gid, name_ko, name_en, country, population))
     before = len(cities)
     cities = dedupe_same_names(cities, overrides)
     if before != len(cities):
-        print(f"  한 나라 안에서 한글 표기가 같은 도시 {before - len(cities)}개를 인구 적은 쪽부터 뺐다")
-    # 인구 많은 순으로 정렬해 두면 파일 diff 를 볼 때도 주요 도시가 위에 온다.
-    cities.sort(key=lambda r: (-r[4], r[1]))
+        print(f"  같은 국가 안에서 한영 표기가 겹치는 도시 {before - len(cities)}개를 뺐다")
+    # 국가별로 묶고, 같은 나라에서는 인구 내림차순과 도시 ID를 사용해 순서를 고정한다.
+    cities.sort(key=lambda r: (r[3], -r[4], r[0]))
     missing.sort(key=lambda r: -r[3])
     return cities, missing
 
@@ -440,6 +455,29 @@ def check_unique_country_names(countries_rows):
             if key in seen and seen[key] != row[0]:
                 sys.exit(f"오류: 국가명이 정규화 후 겹친다: {seen[key]} / {row[0]} ({name})")
             seen[key] = row[0]
+
+
+def check_destinations(countries, cities, geonames):
+    """표시명만으로 국가와 도시가 하나로 결정되는지, 소속이 원본과 같은지 검사한다."""
+    if len(UN_MEMBERS) != 193 or {row[0] for row in countries} != DESTINATION_COUNTRIES:
+        sys.exit("오류: 서비스 국가 목록이 유엔 회원국 193개국과 옵서버 2개국에 맞지 않는다")
+    source = {row[0]: row[4] for row in geonames}
+    country_keys = {normalized_search_key(name): row[0] for row in countries for name in row[1:3]}
+    owners, keys = {}, set()
+    for gid, ko, en, country, population in cities:
+        if gid in owners or source.get(gid) != country or int(population) < 0:
+            sys.exit(f"오류: GeoNames 도시 ID 중복 또는 도시 정보 불일치 {country}/{gid}")
+        owners[gid] = country
+        for name in (ko, en):
+            key = normalized_search_key(name)
+            if not key or (country, key) in keys or country_keys.get(key, country) != country:
+                sys.exit(f"오류: 국가 안에서 도시를 식별할 수 없다 {country}/{name}")
+            keys.add((country, key))
+    if missing := DESTINATION_COUNTRIES - set(owners.values()):
+        sys.exit(f"오류: 도시가 없는 국가 {sorted(missing)}")
+    for code, _, _, capital, *_ in countries:
+        if capital and owners.get(capital) != code:
+            sys.exit(f"오류: 수도가 같은 국가에 속하지 않는다 {code}/{capital}")
 
 
 def pruned_city_images(path, city_ids):
@@ -465,8 +503,9 @@ def pruned_city_images(path, city_ids):
         sys.exit(f"오류: {path} 에 #version 헤더가 없다")
     if dropped == 0:
         return None, 0
-    version = version_line.split("\t", 1)[1].strip().removesuffix("+pruned")
-    return f"#version\t{version}+pruned\n" + "\n".join(kept).rstrip("\n") + "\n", dropped
+    version = version_line.split("\t", 1)[1].strip().split("+pruned")[0]
+    count = sum(1 for line in kept if line.strip() and not line.startswith("#"))
+    return f"#version\t{version}+pruned-{count}\n" + "\n".join(kept).rstrip("\n") + "\n", dropped
 
 
 def write_tsv(path, version, header, rows):
@@ -485,10 +524,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", default=None,
-                        help="데이터셋 버전 문자열 (기본: cldr-geonames-wikidata-YYYYMMDD)")
+                        help="데이터셋 버전 문자열 (기본: un195-geonames-YYYYMMDD)")
     parser.add_argument("--work-dir", default=os.path.join(REPO_ROOT, "build", "location-dataset"),
                         help="원본 파일 캐시 디렉터리")
-    parser.add_argument("--countries-only", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reuse-city-names", action="store_true", help="기존 한영 도시명으로 국가별 도시 목록 재구성")
+    mode.add_argument("--countries-only", action="store_true",
                         help="countries.tsv 만 다시 만든다 (cities.tsv 는 기존 파일을 그대로 둔다)")
     parser.add_argument("--min-population", type=int, default=DEFAULT_MIN_POPULATION,
                         help=f"도시 인구 하한 (기본 {DEFAULT_MIN_POPULATION:,}). 수도와 덮어쓰기 도시는 예외")
@@ -498,7 +539,7 @@ def main():
     parser.add_argument("--overrides", default=DEFAULT_OVERRIDES, help="표시명 덮어쓰기 TSV")
     args = parser.parse_args()
 
-    version = args.version or "cldr-geonames-wikidata-" + datetime.date.today().strftime("%Y%m%d")
+    version = args.version or "un195-geonames-" + datetime.date.today().strftime("%Y%m%d")
 
     print("1/5 국가 표시명 (CLDR ko·en)")
     country_names = {lang: load_country_names(args.work_dir, lang) for lang in LANGS}
@@ -506,18 +547,26 @@ def main():
     print(f"  국가 {len(country_codes)}개")
     overrides = load_overrides(args.overrides)
 
-    print("2/5 도시 목록 (GeoNames cities15000)")
+    print("2/5 도시 목록 (GeoNames cities5000)")
     geonames_rows = read_geonames_cities(args.work_dir)
     capitals = pick_capitals(geonames_rows)
     cities_path = os.path.join(OUT_DIR, "cities.tsv")
     if args.countries_only:
-        cities = None
-        city_ids = read_city_ids(cities_path)
-        if not city_ids:
-            sys.exit(f"오류: --countries-only 인데 {cities_path} 가 없다")
+        cities = read_existing_cities(cities_path)
         print("  (--countries-only) 기존 cities.tsv 의 도시를 그대로 둔다")
+    elif args.reuse_city_names:
+        existing = read_existing_cities(cities_path)
+        owners = {row[0]: row[4] for row in geonames_rows}
+        names = {"ko": {}, "en": {}}
+        for gid, ko, en, country, _ in existing:
+            if gid in owners and owners[gid] != country:
+                sys.exit(f"오류: 기존 도시의 국가가 바뀌어 확인이 필요하다 {gid} {country} → {owners[gid]}")
+            names["ko"][gid], names["en"][gid] = ko, en
+        cities, _ = build_cities(geonames_rows, country_names, names, {}, overrides, capitals,
+                                 args.min_population, reuse_names=True)
     else:
-        all_ids = {row[0] for row in geonames_rows}
+        all_ids = {row[0] for row in geonames_rows
+                   if row[5] >= args.min_population or row[3] == "PPLC" or row[0] in overrides}
         print("3/5 도시 한국어·영문명 (GeoNames alternateNames)")
         alt_names = load_alternate_names(args.work_dir, all_ids)
         print(f"  ko {len(alt_names['ko'])}건, en {len(alt_names['en'])}건")
@@ -532,7 +581,6 @@ def main():
 
         cities, missing = build_cities(geonames_rows, country_names, alt_names, wikidata_ko, overrides,
                                        capitals, args.min_population)
-        city_ids = {c[0] for c in cities}
         from_wikidata = sum(1 for c in cities if c[0] not in alt_names["ko"] and c[0] not in overrides)
         print(f"  도시 {len(cities)}개 (인구 {args.min_population:,} 이상 또는 수도·덮어쓰기, 한국어명 있음; "
               f"Wikidata 로 채운 것 {from_wikidata}개)")
@@ -545,6 +593,7 @@ def main():
         print(f"  한국어명이 없어 뺀 도시 {len(missing)}개 → {missing_path}")
 
     print("5/5 국가 통화·수도 (CLDR currencyData, GeoNames PPLC)")
+    city_ids = {c[0] for c in cities}
     currencies = load_currencies(args.work_dir)
     countries_rows = []
     for code in sorted(country_codes):
@@ -561,8 +610,9 @@ def main():
     # 때문에 쓰는 도중 _csv.Error 로 터지고, 잘린 TSV가 디스크에 남는다 — 그걸 막으려던 검사가
     # 뒤에 있으면 아무 소용이 없다. 빈 값도 여기서 잡는다(파서가 기동 시점에 거절한다).
     check_unique_country_names(countries_rows)
+    check_destinations(countries_rows, cities, geonames_rows)
     # countries 의 뒤 세 열(수도·통화 코드·기호)은 비어 있을 수 있다 — 파서가 선택 열로 허용한다.
-    for name, rows, required in (("countries", countries_rows, 3), ("cities", cities or [], 5)):
+    for name, rows, required in (("countries", countries_rows, 3), ("cities", cities, 5)):
         for row in rows:
             for i, value in enumerate(row):
                 text = str(value)
@@ -573,13 +623,14 @@ def main():
             if not has_hangul(row[1]):
                 sys.exit(f"오류: {name} 의 한국어명에 한글이 없다: {row}")
 
+    images_path = os.path.join(OUT_DIR, "city_images.tsv")
+    pruned_images, dropped_images = pruned_city_images(images_path, city_ids)
+    if args.countries_only and dropped_images:
+        sys.exit("오류: 도시에 없는 사진이 있다. 도시 목록도 다시 생성해야 한다")
     write_tsv(os.path.join(OUT_DIR, "countries.tsv"), version,
               ["countryId", "nameKo", "nameEn", "capitalCityId", "currencyCode", "currencySymbol"],
               countries_rows)
-    if cities is not None:
-        images_path = os.path.join(OUT_DIR, "city_images.tsv")
-        # 쓰기 전에 사진 파일까지 검사해 두면, 사진 파일 결함으로 도시만 바뀐 반쪽 산출물이 남지 않는다.
-        pruned_images, dropped_images = pruned_city_images(images_path, city_ids)
+    if not args.countries_only:
         write_tsv(cities_path, version, ["cityId", "nameKo", "nameEn", "countryId", "population"], cities)
         if pruned_images is not None:
             with open(images_path, "w", encoding="utf-8", newline="\n") as f:

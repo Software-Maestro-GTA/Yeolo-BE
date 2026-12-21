@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soma.yeolo.course.CourseResultFixture;
 import com.soma.yeolo.course.client.AiCourseClient;
 import com.soma.yeolo.course.client.dto.AiCourseGenerationRequest;
 import com.soma.yeolo.course.domain.Course;
@@ -14,10 +15,11 @@ import com.soma.yeolo.course.dto.CourseCreationRequest;
 import com.soma.yeolo.course.service.port.CourseRepository;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
-import com.soma.yeolo.global.sse.TestSseHeartbeat;
-import com.soma.yeolo.place.domain.Place;
-import com.soma.yeolo.place.domain.SavedPlace;
-import com.soma.yeolo.place.service.PlaceRegistry;
+import com.soma.yeolo.global.sse.Progress;
+import com.soma.yeolo.global.sse.SseStream;
+import com.soma.yeolo.location.service.DestinationReader.Destination;
+import java.util.function.Consumer;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.soma.yeolo.preference.domain.Mbti;
 import com.soma.yeolo.preference.service.UserMbtiReader;
 import com.soma.yeolo.tasteprofile.domain.SavedTasteProfile;
@@ -30,7 +32,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -124,7 +125,7 @@ class CourseCreationServiceTest {
         private AiCourseGenerationRequest lastRequest;
 
         @Override
-        public JsonNode generateCourse(AiCourseGenerationRequest request) {
+        public JsonNode generateCourse(AiCourseGenerationRequest request, Consumer<Progress> progress) {
             lastRequest = request;
             if (failure != null) {
                 throw failure;
@@ -161,26 +162,9 @@ class CourseCreationServiceTest {
         }
     };
 
-    /** 장소 정규화 fake: AI가 준 장소는 그대로 등록하고, 폴백 조회는 고정 좌표로 해결한다. */
-    private final PlaceRegistry placeRegistry = new PlaceRegistry() {
-        @Override
-        public SavedPlace register(Place place) {
-            return new SavedPlace(UUID.randomUUID(), place.placeName(), place.placeEngName(),
-                    place.category(), place.address(), place.latitude(), place.longitude(),
-                    place.rating(), place.photoUrl(), place.openingHours());
-        }
-
-
-        @Override
-        public Map<UUID, String> findGooglePlaceIds(Collection<UUID> placeIds) {
-            throw new UnsupportedOperationException("코스 생성은 Google Place ID 역조회를 쓰지 않는다.");
-        }
-    };
-
     private CourseCreationService service() {
         return new CourseCreationService(mbtiReader, tasteProfiles, languageReader, aiClient,
-                new ItineraryPlaceNormalizer(placeRegistry), new CourseAssembler(), courses,
-                TestSseHeartbeat.create());
+                new CourseAssembler(), courses, (country, city) -> Optional.of(new Destination(country, city)));
     }
 
     private CourseCreationRequest request() {
@@ -192,33 +176,13 @@ class CourseCreationServiceTest {
                 "{\"sourceType\":\"behavior\"}", null);
     }
 
-    private JsonNode courseNode() throws Exception {
-        return MAPPER.readTree("""
-                {
-                  "title": "2박 3일 제주 힐링 코스",
-                  "destinationCountry": "대한민국",
-                  "destinationCity": "제주",
-                  "startDate": "2026-08-01",
-                  "totalDays": 3,
-                  "totalCost": 350000,
-                  "tags": ["힐링"],
-                  "itinerary": {"days": [{"day": 1, "stops": [
-                    {"sequence": 1, "cost": 5000,
-                     "place": {"googlePlaceId": "ChIJ_SEONGSAN", "placeName": "성산일출봉",
-                      "category": "nature", "latitude": 33.4581, "longitude": 126.9425},
-                     "transportToNext": {"type": "walking", "minutes": 10}}
-                  ]}]}
-                }
-                """);
-    }
-
     @Test
     void 성공하면_두_progress와_complete를_보내고_코스를_저장한다() throws Exception {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         // LOADING_TASTE_PREFERENCE + GENERATING_COURSE + complete = send 3회, 정상 종료
         verify(emitter, times(3)).send(any(SseEventBuilder.class));
@@ -231,33 +195,28 @@ class CourseCreationServiceTest {
         verify(emitter).complete();
     }
 
-    /** 저장 전에 방문지가 내부 placeId·좌표로 정규화되어야 외부 식별자가 응답으로 새지 않는다(DOM-3). */
     @Test
-    void 저장되는_코스의_방문지가_내부_장소로_정규화된다() throws Exception {
+    void 좌표가_없어도_Google_Place_ID를_그대로_저장한다() throws Exception {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         JsonNode place = MAPPER.readTree(courses.saved.getFirst().itineraryJson())
                 .path("days").get(0).path("stops").get(0).path("place");
-        assertThat(UUID.fromString(place.path("placeId").asText())).isNotNull();
-        assertThat(place.path("latitude").asDouble()).isEqualTo(33.4581);
-        assertThat(place.path("longitude").asDouble()).isEqualTo(126.9425);
+        assertThat(place.path("placeId").asText()).isEqualTo("ChIJ_SEONGSAN");
+        assertThat(place.has("latitude")).isFalse();
+        assertThat(place.has("longitude")).isFalse();
     }
 
-    /**
-     * 저장은 {@code itinerary}를 원본 JSON으로 보존하므로, 명세 개정으로 AI가 새로 주는 필드
-     * (stop {@code cost}, API-AI-2)는 정규화를 거쳐도 그대로 남아 상세 조회로 이어져야 한다.
-     */
     @Test
-    void 정규화_후에도_AI가_준_stop_비용이_보존된다() throws Exception {
+    void 저장_후에도_AI가_준_stop_비용이_보존된다() throws Exception {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         JsonNode stop = MAPPER.readTree(courses.saved.getFirst().itineraryJson())
                 .path("days").get(0).path("stops").get(0);
@@ -271,7 +230,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.empty();
         mbtiReader.mbti = null;
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         // LOADING progress(1) + error(1) = send 2회
         verify(emitter, times(2)).send(any(SseEventBuilder.class));
@@ -285,9 +244,9 @@ class CourseCreationServiceTest {
     void 예산_금액이_AI_요청의_budget으로_실린다() throws Exception {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         assertThat(aiClient.lastRequest.tripCondition().budget()).isEqualByComparingTo(BigDecimal.valueOf(500_000));
     }
@@ -297,10 +256,10 @@ class CourseCreationServiceTest {
     void 사용자_언어가_AI_요청의_language로_실린다() throws Exception {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
         userLanguage = "en";
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         assertThat(aiClient.lastRequest.language()).isEqualTo("en");
     }
@@ -311,9 +270,9 @@ class CourseCreationServiceTest {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         mbtiReader.mbti = Mbti.ENFP;
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         assertThat(aiClient.lastRequest.mbti()).isEqualTo("ENFP");
         assertThat(aiClient.lastRequest.tasteProfile()).isNotNull();
@@ -325,9 +284,9 @@ class CourseCreationServiceTest {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.empty();
         mbtiReader.mbti = Mbti.INTJ;
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         assertThat(aiClient.lastRequest.mbti()).isEqualTo("INTJ");
         assertThat(aiClient.lastRequest.tasteProfile()).isNull();
@@ -341,9 +300,9 @@ class CourseCreationServiceTest {
         UUID userId = UUID.randomUUID();
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         mbtiReader.mbti = null;
-        aiClient.result = courseNode();
+        aiClient.result = CourseResultFixture.valid();
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         assertThat(aiClient.lastRequest.mbti()).isNull();
         assertThat(aiClient.lastRequest.tasteProfile()).isNotNull();
@@ -356,7 +315,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         aiClient.failure = new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
 
-        service().createAndStream(userId, request(), emitter);
+        service().create(userId, request()).streamTo(new SseStream(emitter));
 
         // LOADING(1) + GENERATING(2) + error(3) = send 3회
         verify(emitter, times(3)).send(any(SseEventBuilder.class));
@@ -364,18 +323,42 @@ class CourseCreationServiceTest {
         verify(emitter).complete();
     }
 
+    @Test
+    void AI가_목적지_국가를_변경하면_코스를_저장하지_않는다() throws Exception {
+        mbtiReader.mbti = Mbti.ENFP;
+        aiClient.result = CourseResultFixture.valid().put("destinationCountry", "일본");
+        assertThatThrownBy(() -> service().create(UUID.randomUUID(), request()).prepare(p -> {}))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_COURSE_GENERATION_ERROR));
+        assertThat(courses.saved).isEmpty();
+    }
+
+    @Test
+    void 입력과_기간이_다른_정상_형식의_일정도_거절한다() throws Exception {
+        UUID userId = UUID.randomUUID();
+        mbtiReader.mbti = Mbti.ENFP;
+        aiClient.result = CourseResultFixture.valid();
+        var otherDays = new CourseCreationRequest("대한민국", "제주", "2026-08-01", 2, BigDecimal.TEN);
+        var otherStart = new CourseCreationRequest("대한민국", "제주", "2026-08-02", 3, BigDecimal.TEN);
+        for (var different : List.of(otherDays, otherStart)) {
+            assertThatThrownBy(() -> service().create(userId, different).prepare(p -> {}))
+                    .isInstanceOfSatisfying(BusinessException.class, e ->
+                            assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_COURSE_GENERATION_ERROR));
+        }
+        assertThat(courses.saved).isEmpty();
+    }
+
     /** 형식(정규식)은 통과하지만 달력에 없는 날짜는 정규화 단계에서 400으로 끊는다. */
     @Test
-    void 잘못된_날짜_조건이면_error를_보내고_성향을_조회하지_않는다() throws Exception {
+    void 잘못된_날짜는_스트림을_열기_전에_거절한다() throws Exception {
         UUID userId = UUID.randomUUID();
         CourseCreationRequest invalid =
                 new CourseCreationRequest("대한민국", "제주", "2026-13-40", 3, BigDecimal.valueOf(500_000));
 
-        service().createAndStream(userId, invalid, emitter);
-
-        // 정규화 단계에서 실패 → error(1)만 전송, 진행 이벤트 없음
-        verify(emitter, times(1)).send(any(SseEventBuilder.class));
+        assertThatThrownBy(() -> service().create(userId, invalid))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_COURSE_CONDITION));
+        assertThat(aiClient.lastRequest).isNull();
         assertThat(courses.saved).isEmpty();
-        verify(emitter).complete();
     }
 }

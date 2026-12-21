@@ -2,7 +2,7 @@
 
 > 이 문서는 **"어떻게 구현할지"**(구조·규약)를 고정합니다. "무엇을/어디까지"는
 > `docs/sprint-scope.md`, 근거 명세는 `docs/spec-index.md`를 보세요.
-> 여기서 정하지 않은 세부는 명세(`specs/`) → 기존 코드 컨벤션 순으로 따릅니다.
+> 여기서 정하지 않은 세부는 명세(`.agents/Yeolo-SPEC/`) → 기존 코드 컨벤션 순으로 따릅니다.
 
 ## 1. 아키텍처 스타일 — 레이어드 + 도메인 순수화
 
@@ -83,14 +83,18 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 ## 2. 영속성 (JPA)
 
-- **스키마 관리:** 마이그레이션 도구 없이 `ddl-auto` 사용. **엔티티가 스키마의 근거.**
+- **스키마 관리** — PostgreSQL의 `jobs`는 [Flyway V1](../src/main/resources/db/migration/V1__create_jobs.sql),
+  `refresh_tokens`는 [Flyway V2](../src/main/resources/db/migration/V2__independent_login_sessions.sql)에서 준비한다.
+  Hibernate 초기화 전에 실행하며, 기존 DB는 버전 0에서 시작한다. 실행 중인 작업의 조건부 유일 인덱스는
+  JPA 매핑만으로 생성할 수 없다. 두 테이블의 후속 변경은 새 버전의 SQL로 추가한다.
+- 그 외 테이블은 기존 Hibernate 설정과 엔티티를 기준으로 관리한다.
   - `local`: `spring.jpa.hibernate.ddl-auto=update`
   - `dev`: `update` — 스키마가 자주 바뀌는 단계라 배포마다 손으로 DDL을 넣지 않는다.
   - `prod`: `validate` (자동 변경 금지, 스키마 드리프트 감지용)
 - **`update`의 한계와 그에 따른 규칙:** Hibernate `update`는 **추가만** 한다 — 컬럼/테이블 삭제,
   이름 변경, 타입 축소는 반영되지 않고 옛 컬럼이 그대로 남는다. 그래서 dev 스키마는 시간이 지나며
   엔티티와 어긋나고, **그 어긋남은 prod의 `validate`에서 처음 드러난다.** 이를 감수하는 대신:
-  - 스키마를 바꾸는 변경은 **`docs/ddl/<table>.sql`에 prod 적용용 DDL을 남긴다** (dev가 자동으로
+  - Flyway로 관리하지 않는 테이블의 변경은 **`docs/ddl/<table>.sql`에 prod 적용용 DDL을 남긴다** (dev가 자동으로
     만들어 준다고 해서 생략하지 않는다 — prod에는 그 파일이 유일한 경로다).
   - 컬럼 삭제·이름 변경·타입 변경은 dev에 자동 반영되지 않으므로, dev DB에 직접 적용하거나
     스키마를 다시 만들어야 실제 동작을 확인할 수 있다.
@@ -104,17 +108,18 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 ## 3. 인증 (OAuth2 + JWT)
 
-- Google OAuth 인가코드 → 토큰 교환 → 사용자 upsert → **Access/Refresh JWT 발급**. (명세 API-FB-1)
-- **Refresh Token은 DB 테이블에 저장** (`RefreshToken` 엔티티, `auth` 도메인).
-  - 저장 값: `userId`, 토큰 **해시**(평문 저장 금지), `expiresAt`.
-  - 재발급 시 회전(rotation), 로그아웃/탈취 시 revoke 가능하도록 설계.
-  - (추후 필요 시 Redis로 이전 가능한 구조로 추상화 여지 남길 것.)
-- Access Token은 무상태 검증(서명+만료). 인증 필터는 `global/security`에 배치.
-- 비밀값(client id/secret, JWT secret)은 커밋 금지 — 환경변수/`application-local.properties`.
+- `AppVersionFilter`가 JWT 필터에 앞서 [최소 지원 버전](../README.md#앱-최소-지원-버전)을 적용한다. 426은 작업을 등록하거나 토큰을 회전하기 전에 반환한다.
+- 보호 요청은 인증 필터가 확인한 사유를 요청 속성으로 전달하고 접근 거절 시에만 `RestAuthenticationEntryPoint`가 401을 응답한다. 갱신의 401은 전역 예외 핸들러에서 같은 [세션 오류 코드](../README.md#세션-종료-사유)를 사용한다.
+- Google·Apple의 플랫폼별 콜백 허용 목록과 클라이언트 설정은 [OAuth 로그인](../README.md#앱과-웹의-oauth-로그인)을 따른다.
+- 로그인마다 UUID를 발급해 두 JWT의 `sid`와 `refresh_tokens.id`에 사용한다. 각 행은 `user_id`, `platform`, Refresh Token의 SHA-256 해시와 `expires_at`을 가진다. 사용자당 세션 수에 제한을 두지 않는다.
+- Access Token은 기본 1시간이다. `JwtAuthenticationFilter`가 JWT 서명·용도·만료를 검사한 뒤 `ActiveSessionChecker`로 활성 사용자와 해당 사용자의 미만료 세션을 확인한다. 인증 주체는 기존 UUID이며 상세 정보에 검증한 `SessionIdentity`를 보관한다.
+- 갱신은 해당 세션 행을 잠그고 저장된 해시가 일치할 때만 새 해시와 만료(기본 14일)를 기록한다. 매번 새 `jti`를 발급한다. 매일 한국 시각 03시에 만료 세션을 정리한다.
+- 현재 로그아웃은 해당 행만 삭제한다. 전체 로그아웃과 회원탈퇴는 사용자 행부터 잠가 해당 사용자의 모든 세션을 삭제한다. 커밋 후 보호 API와 SSE 재연결에서 즉시 거절한다. 작업 소유권과 멱등성은 계속 사용자 기준으로 확인한다.
+- 비밀값(client id/secret, JWT secret)은 환경변수 또는 `config/application-local.properties`로 설정합니다.
 
 ## 4. API 응답 · 예외
 
-- **응답 포맷은 엔드포인트별 명세를 근거로 결정.** 코드 작성 전 해당 `specs/api-specs/API-*.md`의
+- **응답 포맷은 엔드포인트별 명세를 근거로 결정.** 코드 작성 전 해당 `.agents/Yeolo-SPEC/api-specs/API-*.md`의
   Response 스키마를 읽고 그대로 맞춘다. **임의 공통 래퍼를 강제하지 않음** (FE 계약과 어긋날 위험).
 - **예외 처리:** `@RestControllerAdvice` 전역 핸들러 + `ErrorCode` enum.
   - 에러 응답 바디·HTTP status·에러코드는 **명세의 Error Code 정의를 그대로** 따른다.
@@ -139,7 +144,7 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
 
 - 프로파일: `local` / `dev` / `prod`. 공통은 `application.properties`,
   환경별은 `application-<profile>.properties`.
-- 로컬 비밀값·오버라이드: `application-local.properties`(gitignore).
+- 로컬 비밀값·오버라이드는 Git에서 제외하는 `config/application-local.properties`에 둡니다.
 - 외부 주입 값은 환경변수 우선. 설정 키는 `application.properties`에 기본/문서화.
 
 ## 7. DTO · 코드 스타일
@@ -175,4 +180,4 @@ com.soma.yeolo.global/            공통: 예외/응답/설정/보안/BaseEntity
   - 도메인=순수(더블 0).
 - 리포지토리/컨텍스트 테스트 DB는 **H2(PostgreSQL 호환 모드)**로 확정(dev·prod과 정렬). 설정은
   `src/test/resources/application.properties`.
-- 실행: `./gradlew test` (자세한 명령은 CLAUDE.md).
+- 테스트 명령과 실행 범위는 [개발 하네스](../.agents/AGENTS.md#명령)를 참고합니다.

@@ -78,7 +78,7 @@ class InternalAiCourseClientTest {
                 .andExpect(jsonPath("$.tripCondition.budgetType").doesNotExist())
                 .andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
 
-        JsonNode course = client.generateCourse(request());
+        JsonNode course = client.generateCourse(request(), ignored -> {});
 
         assertThat(course.get("title").asText()).isEqualTo("2박 3일 제주 힐링 코스");
         assertThat(course.get("totalDays").asInt()).isEqualTo(3);
@@ -89,7 +89,7 @@ class InternalAiCourseClientTest {
     void AI가_5xx면_AI_COURSE_GENERATION_ERROR로_변환한다() throws Exception {
         server.expect(requestTo(URL)).andRespond(withServerError());
 
-        assertThatThrownBy(() -> client.generateCourse(request()))
+        assertThatThrownBy(() -> client.generateCourse(request(), ignored -> {}))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.AI_COURSE_GENERATION_ERROR);
     }
@@ -99,7 +99,7 @@ class InternalAiCourseClientTest {
         String sse = "event: progress\ndata: {\"step\":\"GENERATING_ROUTE\"}\n\n";
         server.expect(requestTo(URL)).andRespond(withSuccess(sse, MediaType.TEXT_EVENT_STREAM));
 
-        assertThatThrownBy(() -> client.generateCourse(request()))
+        assertThatThrownBy(() -> client.generateCourse(request(), ignored -> {}))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.AI_COURSE_GENERATION_ERROR);
     }

@@ -10,7 +10,7 @@ import java.util.UUID;
  */
 public record AiBehaviorAnalysisRequest(
         String userId,
-        /** 사용자의 선호 언어(BCP 47). AI 가 요약 문구를 이 언어로 만든다 (2026-10 개정). */
+        /** 호환용 사용자 언어(BCP 47). 현재 AI 취향 요약은 한국어를 사용한다. */
         String language,
         List<Item> items
 ) {

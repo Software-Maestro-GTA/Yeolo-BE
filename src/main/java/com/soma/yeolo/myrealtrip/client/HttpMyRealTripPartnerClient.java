@@ -231,7 +231,7 @@ public class HttpMyRealTripPartnerClient implements MyRealTripPartnerClient {
         return value instanceof Number n ? new BigDecimal(n.toString()) : null;
     }
 
-    /** 문자열 필드. 없거나 공백뿐이면 null — 명세의 "string 또는 null" 에서 빈 문자열은 "없음"이다(global JsonNodes.text 와 같은 규칙). */
+    /** 문자열 필드. 없거나 공백뿐이면 null — 명세의 "string 또는 null" 에서 빈 문자열은 "없음"이다. */
     private static String text(Map<?, ?> node, String field) {
         return node.get(field) instanceof String s && !s.isBlank() ? s : null;
     }

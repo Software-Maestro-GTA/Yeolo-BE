@@ -1,5 +1,7 @@
 package com.soma.yeolo.user.service;
 
+import com.soma.yeolo.global.exception.BusinessException;
+import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.user.domain.UserDisplayProfile;
 import com.soma.yeolo.user.entity.User;
 import com.soma.yeolo.user.repository.UserRepository;
@@ -40,7 +42,7 @@ public class UserService implements UserDisplayProfileReader {
      * {@code withdraw()}는 이미 탈퇴한 계정에 멱등하게 아무것도 하지 않으므로 탈퇴를 다시 태울 수도 없다.
      * 저장소의 프로필 이미지는 대상이 아니다. 이미지 업로드·저장소 파기는 #78(2026-08)에 들어와
      * 영향 구간(#42~#44, 2026-07-29~30)보다 늦다 — 그때의 {@code profile_image_url}은 제공자 URL이라
-     * 우리 저장소에 파일이 없다. 로그인 경로에 S3 호출을 끼워 넣지 않는 이득도 있다.
+     * 우리 저장소에 파일이 없다. 로그인 경로에 저장소 호출을 끼워 넣지 않는 이득도 있다.
      *
      * <p>식별자 회수를 <b>먼저 flush</b>하는 것이 중요하다. JPA는 쓰기를 트랜잭션 끝까지 미루므로
      * 순서를 강제하지 않으면 새 행 INSERT가 옛 행 UPDATE보다 앞서 나가
@@ -55,6 +57,9 @@ public class UserService implements UserDisplayProfileReader {
         if (found.isPresent()) {
             User user = found.get();
             if (!user.isWithdrawn()) {
+                if (!user.isActive()) {
+                    throw new BusinessException(ErrorCode.UNAUTHORIZED);
+                }
                 user.updateOnLogin(info.email(), info.displayName(), info.profileImageUrl());
                 return user;
             }

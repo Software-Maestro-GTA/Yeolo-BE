@@ -2,6 +2,8 @@ package com.soma.yeolo.course.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.soma.yeolo.course.client.dto.AiCourseGenerationRequest;
+import com.soma.yeolo.global.sse.Progress;
+import java.util.function.Consumer;
 
 /**
  * 성향 프로필·여행 조건 → AI 코스 생성 포트 (API-BA-1). 서비스(응용 계층)가 소유하는 아웃바운드
@@ -18,5 +20,5 @@ public interface AiCourseClient {
      * @return AI가 산출한 {@code course} JSON 노드 (title/itinerary 등 포함)
      * @throws com.soma.yeolo.global.exception.BusinessException 생성 실패 시 (AI_COURSE_GENERATION_ERROR)
      */
-    JsonNode generateCourse(AiCourseGenerationRequest request);
+    JsonNode generateCourse(AiCourseGenerationRequest request, Consumer<Progress> progress);
 }

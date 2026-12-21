@@ -8,12 +8,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soma.yeolo.consent.service.PhotoAnalysisConsentService;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
-import com.soma.yeolo.global.sse.TestSseHeartbeat;
+import com.soma.yeolo.global.sse.SseStream;
+import com.soma.yeolo.tasteprofile.TasteAnalysisFixture;
 import com.soma.yeolo.tasteprofile.client.AiTasteProfileClient;
-import com.soma.yeolo.tasteprofile.client.dto.AiTasteAnalysis;
 import com.soma.yeolo.tasteprofile.domain.GeoLocation;
 import com.soma.yeolo.tasteprofile.domain.PreprocessedImage;
 import com.soma.yeolo.tasteprofile.domain.SourceType;
@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -46,6 +47,8 @@ class BehaviorTasteProfileServiceTest {
     private TasteProfileAssembler assembler;
     @Mock
     private SseEmitter emitter;
+    @Mock
+    private PhotoAnalysisConsentService consent;
 
     /** 영속 포트 fake: 저장된 도메인을 기록하고 미리 정해둔 id를 돌려준다(JPA·리플렉션 불필요). */
     private static final class FakeTasteProfileRepository implements TasteProfileRepository {
@@ -90,8 +93,7 @@ class BehaviorTasteProfileServiceTest {
     };
 
     private BehaviorTasteProfileService service() {
-        return new BehaviorTasteProfileService(preprocessor, aiClient, assembler, store, KOREAN_USER,
-                TestSseHeartbeat.create());
+        return new BehaviorTasteProfileService(preprocessor, aiClient, assembler, store, KOREAN_USER, consent);
     }
 
     private BehaviorAnalysisRequest request() {
@@ -107,15 +109,16 @@ class BehaviorTasteProfileServiceTest {
 
     @Test
     void 성공하면_두_progress와_complete를_보내고_저장한다() throws Exception {
+        when(consent.saveIfApproved(any(), any())).thenAnswer(call -> call.getArgument(1, Supplier.class).get());
         UUID userId = UUID.randomUUID();
         TasteProfile domain = new TasteProfile(userId, SourceType.BEHAVIOR, "{}", null, null, null, List.of(), null);
 
-        when(preprocessor.preprocess(any())).thenReturn(List.of(preprocessed()));
-        when(aiClient.analyzeBehavior(any()))
-                .thenReturn(new AiTasteAnalysis(new ObjectMapper().readTree("{\"sourceType\":\"behavior\"}"), null));
+        when(preprocessor.preprocess(any(), any())).thenReturn(List.of(preprocessed()));
+        when(aiClient.analyzeBehavior(any(), any()))
+                .thenReturn(TasteAnalysisFixture.valid());
         when(assembler.toDomain(any(), any(), any())).thenReturn(domain);
 
-        service().analyzeAndStream(userId, request(), emitter);
+        service().analyze(userId, request()).streamTo(new SseStream(emitter));
 
         // progress x2 + complete x1 = send 3회, 정상 종료
         verify(emitter, times(3)).send(any(SseEventBuilder.class));
@@ -126,31 +129,32 @@ class BehaviorTasteProfileServiceTest {
     @Test
     void 전처리_실패시_error_이벤트를_보내고_AI를_호출하지_않는다() throws Exception {
         UUID userId = UUID.randomUUID();
-        when(preprocessor.preprocess(any()))
+        when(preprocessor.preprocess(any(), any()))
                 .thenThrow(new BusinessException(ErrorCode.INSUFFICIENT_IMAGE_METADATA));
 
-        service().analyzeAndStream(userId, request(), emitter);
+        service().analyze(userId, request()).streamTo(new SseStream(emitter));
 
         // 첫 progress(1) + error(1) = send 2회
         verify(emitter, times(2)).send(any(SseEventBuilder.class));
-        verify(aiClient, never()).analyzeBehavior(any());
+        verify(aiClient, never()).analyzeBehavior(any(), any());
         assertThat(store.saved).isEmpty();
         verify(emitter).complete();
     }
 
     @Test
     void 클라이언트가_먼저_끊겨도_분석_결과는_저장하고_예외를_던지지_않는다() throws Exception {
+        when(consent.saveIfApproved(any(), any())).thenAnswer(call -> call.getArgument(1, Supplier.class).get());
         UUID userId = UUID.randomUUID();
         TasteProfile domain = new TasteProfile(userId, SourceType.BEHAVIOR, "{}", null, null, null, List.of(), null);
 
         // 첫 progress 전송 시점에 이미 클라이언트가 떠난 상황(프록시 idle timeout 등).
         doThrow(new IOException("Broken pipe")).when(emitter).send(any(SseEventBuilder.class));
-        when(preprocessor.preprocess(any())).thenReturn(List.of(preprocessed()));
-        when(aiClient.analyzeBehavior(any()))
-                .thenReturn(new AiTasteAnalysis(new ObjectMapper().readTree("{\"sourceType\":\"behavior\"}"), null));
+        when(preprocessor.preprocess(any(), any())).thenReturn(List.of(preprocessed()));
+        when(aiClient.analyzeBehavior(any(), any()))
+                .thenReturn(TasteAnalysisFixture.valid());
         when(assembler.toDomain(any(), any(), any())).thenReturn(domain);
 
-        service().analyzeAndStream(userId, request(), emitter);
+        service().analyze(userId, request()).streamTo(new SseStream(emitter));
 
         // 끊긴 뒤로는 emitter를 더 건드리지 않는다. 재전송하면 IllegalStateException →
         // completeWithError → 서블릿 재디스패치 → 전역 핸들러 500 경로로 번진다.
@@ -166,10 +170,10 @@ class BehaviorTasteProfileServiceTest {
         // onError 콜백이 먼저 emitter를 완료 처리한 뒤 워커가 error 이벤트를 시도하는 상황.
         doThrow(new IllegalStateException("ResponseBodyEmitter has already completed"))
                 .when(emitter).send(any(SseEventBuilder.class));
-        when(preprocessor.preprocess(any()))
+        when(preprocessor.preprocess(any(), any()))
                 .thenThrow(new BusinessException(ErrorCode.INSUFFICIENT_IMAGE_METADATA));
 
-        service().analyzeAndStream(userId, request(), emitter);
+        service().analyze(userId, request()).streamTo(new SseStream(emitter));
 
         verify(emitter, times(1)).send(any(SseEventBuilder.class));
         verify(emitter, never()).completeWithError(any());

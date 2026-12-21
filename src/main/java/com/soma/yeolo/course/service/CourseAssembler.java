@@ -1,5 +1,6 @@
 package com.soma.yeolo.course.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.soma.yeolo.course.domain.Course;
 import com.soma.yeolo.global.exception.BusinessException;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * AI가 산출한 {@code course} JSON을 저장용 {@link Course} 도메인으로 조립한다. 목록·상세에 쓰이는
- * 상위 정보는 승격 추출하고, 일자·방문지 전체({@code itinerary})는 원본 JSON으로 보존한다. (DOM-3)
+ * 상위 정보는 승격 추출하고, 일자·방문지는 API-AI-2의 일정 구조로 저장한다.
  *
  * <p>필수 값 누락·형식 오류 등 AI 응답이 저장 가능한 형태가 아니면
  * {@code AI_COURSE_GENERATION_ERROR}(500)로 노출한다.
@@ -29,6 +30,8 @@ public class CourseAssembler {
         if (course == null || !course.isObject()) {
             throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
         }
+        LocalDate startDate = parseDate(requireText(course, "startDate"));
+        int totalDays = requireInteger(course, "totalDays", 1);
         return new Course(
                 userId,
                 requireText(course, "title"),
@@ -37,17 +40,17 @@ public class CourseAssembler {
                 // 대표 이미지는 AI 계약(API-AI-2 개정)에서 빠졌지만 목록 응답에는 남아 있다.
                 // AI가 주면 담고 아니면 null — 없다고 코스 생성을 실패시키지 않는다.
                 text(course, "coverImageUrl"),
-                parseDate(requireText(course, "startDate")),
-                intValue(course, "totalDays"),
+                startDate,
+                totalDays,
                 // 총 비용은 계획용 예상치(DOM-5)라 없어도 코스는 성립한다.
                 longValue(course, "totalCost"),
                 stringList(course, "tags"),
-                itineraryJson(course)
+                itineraryJson(course.path("itinerary"), startDate, totalDays)
         );
     }
 
     private String requireText(JsonNode node, String field) {
-        String value = text(node, field);
+        String value = node.path(field).textValue();
         if (value == null || value.isBlank()) {
             throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
         }
@@ -59,12 +62,12 @@ public class CourseAssembler {
         return (value == null || value.isNull()) ? null : value.asText();
     }
 
-    private int intValue(JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null || !value.isNumber()) {
+    private int requireInteger(JsonNode node, String field, int minimum) {
+        JsonNode value = node.path(field);
+        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < minimum) {
             throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
         }
-        return value.asInt();
+        return value.intValue();
     }
 
     /**
@@ -108,12 +111,45 @@ public class CourseAssembler {
         return result;
     }
 
-    /** {@code itinerary} 서브트리를 원본 JSON 문자열로 보존한다(없으면 빈 객체). */
-    private String itineraryJson(JsonNode course) {
-        JsonNode itinerary = course.get("itinerary");
-        if (itinerary == null || itinerary.isNull()) {
+    /** AI의 일차와 방문 순서는 각각 1부터 시작한다. 날짜와 일수는 코스 전체 기간과 맞아야 한다. */
+    private String itineraryJson(JsonNode itinerary, LocalDate startDate, int totalDays) {
+        JsonNode days = itinerary.path("days");
+        if (!days.isArray() || days.size() != totalDays) {
             throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
         }
-        return itinerary.toString();
+        for (int i = 0; i < days.size(); i++) {
+            JsonNode day = days.get(i);
+            JsonNode stops = day.path("stops");
+            if (requireInteger(day, "day", 1) != i + 1
+                    || !startDate.plusDays(i).toString().equals(day.path("date").textValue())
+                    || !stops.isArray() || stops.isEmpty()) {
+                throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
+            }
+            for (int j = 0; j < stops.size(); j++) {
+                validateStop(stops.get(j), j + 1);
+            }
+        }
+        try {
+            return ItineraryStorageJson.write(itinerary);
+        } catch (JsonProcessingException e) {
+            throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR, e);
+        }
+    }
+
+    private void validateStop(JsonNode stop, int sequence) {
+        // 팁이나 추천 사유를 생성하지 못한 정상 코스에서는 두 값이 빈 문자열일 수 있다.
+        if (requireInteger(stop, "sequence", 1) != sequence
+                || !stop.path("memo").isTextual() || !stop.path("reason").isTextual()) {
+            throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
+        }
+        requireInteger(stop, "stayMinutes", 1);
+        requireInteger(stop, "cost", 0);
+        JsonNode place = stop.path("place");
+        String placeId = requireText(place, "placeId");
+        if (placeId.startsWith("places/") || placeId.chars().anyMatch(Character::isWhitespace)) {
+            throw new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
+        }
+        requireText(place, "placeName");
+        requireText(place, "category");
     }
 }

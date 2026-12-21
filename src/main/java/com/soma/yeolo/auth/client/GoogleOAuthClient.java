@@ -1,9 +1,11 @@
 package com.soma.yeolo.auth.client;
 
+import com.soma.yeolo.auth.ClientPlatform;
 import com.soma.yeolo.auth.client.dto.GoogleTokenResponse;
 import com.soma.yeolo.auth.client.dto.GoogleUserInfo;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.user.domain.Provider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -31,7 +33,8 @@ public class GoogleOAuthClient {
     }
 
     /** 인가 코드 → Google 토큰 교환 → 사용자 프로필 조회. */
-    public GoogleUserInfo authenticate(String code, String redirectUri) {
+    public GoogleUserInfo authenticate(String code, String redirectUri, ClientPlatform platform) {
+        properties.redirectUris().requireAllowed(Provider.GOOGLE, platform, redirectUri);
         GoogleTokenResponse token = exchangeCode(code, redirectUri);
         return fetchUserInfo(token.accessToken());
     }
@@ -41,7 +44,7 @@ public class GoogleOAuthClient {
         form.add("code", code);
         form.add("client_id", properties.clientId());
         form.add("client_secret", properties.clientSecret());
-        form.add("redirect_uri", StringUtils.hasText(redirectUri) ? redirectUri : properties.redirectUri());
+        form.add("redirect_uri", redirectUri);
         form.add("grant_type", "authorization_code");
 
         try {
@@ -60,8 +63,8 @@ public class GoogleOAuthClient {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Google token exchange failed (connectivity)", e);
-            throw new BusinessException(ErrorCode.GOOGLE_AUTH_SERVER_ERROR, e);
+            log.error("Google token exchange failed (connectivity): {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.GOOGLE_AUTH_SERVER_ERROR);
         }
     }
 
@@ -81,8 +84,8 @@ public class GoogleOAuthClient {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Google userinfo fetch failed (connectivity)", e);
-            throw new BusinessException(ErrorCode.GOOGLE_AUTH_SERVER_ERROR, e);
+            log.error("Google userinfo fetch failed (connectivity): {}", e.getClass().getSimpleName());
+            throw new BusinessException(ErrorCode.GOOGLE_AUTH_SERVER_ERROR);
         }
     }
 
@@ -90,13 +93,13 @@ public class GoogleOAuthClient {
         if (e.getStatusCode().is4xxClientError()) {
             // 401/403은 토큰/자격증명 거부 = 인증 실패(401), 그 외 4xx는 잘못된 인가 코드(400).
             if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {
-                log.warn("Google {} auth failed: {} {}", phase, e.getStatusCode(), e.getResponseBodyAsString());
-                return new BusinessException(ErrorCode.GOOGLE_AUTH_FAILED, e);
+                log.warn("Google {} auth failed: {}", phase, e.getStatusCode());
+                return new BusinessException(ErrorCode.GOOGLE_AUTH_FAILED);
             }
-            log.warn("Google {} rejected request: {} {}", phase, e.getStatusCode(), e.getResponseBodyAsString());
-            return new BusinessException(ErrorCode.INVALID_GOOGLE_CODE, e);
+            log.warn("Google {} rejected request: {}", phase, e.getStatusCode());
+            return new BusinessException(ErrorCode.INVALID_GOOGLE_CODE);
         }
-        log.error("Google {} server error: {}", phase, e.getStatusCode(), e);
-        return new BusinessException(ErrorCode.GOOGLE_AUTH_SERVER_ERROR, e);
+        log.error("Google {} server error: {}", phase, e.getStatusCode());
+        return new BusinessException(ErrorCode.GOOGLE_AUTH_SERVER_ERROR);
     }
 }

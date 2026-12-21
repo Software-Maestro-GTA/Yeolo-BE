@@ -43,6 +43,14 @@ public class SseStream {
         return write(SseEmitter.event().comment("keepalive"));
     }
 
+    /** 기한 만료와 정상 완료가 경합해도 첫 번째 최종 이벤트만 보낸다. */
+    public void finish(String eventName, Object payload) {
+        synchronized (lock) {
+            send(eventName, payload);
+            complete();
+        }
+    }
+
     /** 스트림을 정상 종료한다. 이미 끊겼으면 아무것도 하지 않는다. */
     public void complete() {
         synchronized (lock) {

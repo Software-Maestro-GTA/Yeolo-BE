@@ -1,0 +1,106 @@
+name: yeolo-local
+
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: yeolo
+      POSTGRES_USER: yeolo
+      POSTGRES_PASSWORD: ${YEOLO_LOCAL_DB_PASSWORD:?Run bash scripts/dev.sh first}
+    ports:
+      - "127.0.0.1:${YEOLO_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "yeolo", "-d", "yeolo"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  ai:
+    build: ../Yeolo-AI
+    env_file:
+      - path: ../Yeolo-AI/.env
+        required: false
+    environment:
+      INTERNAL_API_KEY: ${YEOLO_LOCAL_INTERNAL_KEY:?Run bash scripts/dev.sh first}
+      COURSE_HISTORY_PATH: /app/.data/course_history.sqlite3
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    ports:
+      - "127.0.0.1:${YEOLO_AI_PORT:-8000}:8000"
+    volumes:
+      - course-history:/app/.data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  be:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/yeolo
+      DB_USERNAME: yeolo
+      DB_PASSWORD: ${YEOLO_LOCAL_DB_PASSWORD:?Run bash scripts/dev.sh first}
+      JPA_DDL_AUTO: update
+      APP_MIN_VERSION_IOS: ${APP_MIN_VERSION_IOS:-1.3.0}
+      APP_MIN_VERSION_ANDROID: ${APP_MIN_VERSION_ANDROID:-1.3.0}
+      JWT_SECRET: ${YEOLO_LOCAL_JWT_SECRET:?Run bash scripts/dev.sh first}
+      AI_BASE_URL: http://ai:8000
+      INTERNAL_API_KEY: ${YEOLO_LOCAL_INTERNAL_KEY:?Run bash scripts/dev.sh first}
+      GEOCODE_PROVIDER: ${GEOCODE_PROVIDER:-stub}
+      EXCHANGE_RATE_PROVIDER: stub
+      PROFILE_IMAGE_PROVIDER: ${PROFILE_IMAGE_PROVIDER:-stub}
+      PROFILE_IMAGE_OCI_NAMESPACE: ${PROFILE_IMAGE_OCI_NAMESPACE:-}
+      PROFILE_IMAGE_OCI_BUCKET: ${PROFILE_IMAGE_OCI_BUCKET:-}
+      PROFILE_IMAGE_OCI_REGION: ${PROFILE_IMAGE_OCI_REGION:-}
+      PROFILE_IMAGE_BASE_URL: ${PROFILE_IMAGE_BASE_URL:-}
+      PROFILE_IMAGE_KEY_PREFIX: ${PROFILE_IMAGE_KEY_PREFIX:-profile-images}
+      PROFILE_IMAGE_OCI_AUTH: ${PROFILE_IMAGE_OCI_AUTH:-instance-principal}
+      PROFILE_IMAGE_OCI_CONFIG_FILE: ${PROFILE_IMAGE_OCI_CONFIG_FILE:-}
+      PROFILE_IMAGE_OCI_CONFIG_PROFILE: ${PROFILE_IMAGE_OCI_CONFIG_PROFILE:-DEFAULT}
+      LOCATION_IMAGE_BASE_URL: ${LOCATION_IMAGE_BASE_URL:-}
+      SHARE_LINK_BASE_URL: ${SHARE_LINK_BASE_URL:-http://localhost:3000/invite}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GOOGLE_IOS_REDIRECT_URIS: ${GOOGLE_IOS_REDIRECT_URIS-${GOOGLE_REDIRECT_URI:-}}
+      GOOGLE_ANDROID_REDIRECT_URIS: ${GOOGLE_ANDROID_REDIRECT_URIS-${GOOGLE_REDIRECT_URI:-}}
+      GOOGLE_WEB_REDIRECT_URIS: ${GOOGLE_WEB_REDIRECT_URIS:-}
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
+      APPLE_SERVICES_ID: ${APPLE_SERVICES_ID:-}
+      APPLE_IOS_REDIRECT_URIS: ${APPLE_IOS_REDIRECT_URIS:-}
+      APPLE_ANDROID_REDIRECT_URIS: ${APPLE_ANDROID_REDIRECT_URIS:-}
+      APPLE_WEB_REDIRECT_URIS: ${APPLE_WEB_REDIRECT_URIS:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      GOOGLE_STATIC_MAPS_API_KEY: ${GOOGLE_STATIC_MAPS_API_KEY:-}
+      GOOGLE_STATIC_MAPS_SIGNING_SECRET: ${GOOGLE_STATIC_MAPS_SIGNING_SECRET:-}
+      MY_REAL_TRIP_API_KEY: ${MY_REAL_TRIP_API_KEY:-}
+    ports:
+      - "127.0.0.1:${YEOLO_BE_PORT:-8080}:8080"
+    healthcheck:
+      # The Temurin JRE includes bash but neither curl nor wget.
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          grep -q '^HTTP/1[.]1 200 ' <&3
+      interval: 5s
+      timeout: 4s
+      retries: 24
+
+volumes:
+  postgres-data:
+  course-history:

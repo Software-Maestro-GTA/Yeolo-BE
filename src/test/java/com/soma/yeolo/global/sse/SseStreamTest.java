@@ -68,6 +68,15 @@ class SseStreamTest {
     }
 
     @Test
+    void 시간_초과와_완료가_겹쳐도_한_번만_종료한다() throws Exception {
+        SseStream stream = new SseStream(emitter);
+        stream.finish("error", "timeout");
+        stream.finish("complete", "late");
+        verify(emitter, times(1)).send(any(SseEventBuilder.class));
+        verify(emitter, times(1)).complete();
+    }
+
+    @Test
     void complete는_한_번만_전달되고_이후_전송도_막는다() throws Exception {
         SseStream stream = new SseStream(emitter);
 
