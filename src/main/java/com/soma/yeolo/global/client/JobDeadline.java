@@ -1,6 +1,7 @@
 package com.soma.yeolo.global.client;
 
 import java.time.Instant;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 
 /** 실행 중인 작업에만 적용되는 절대 기한. 같은 워커의 다음 작업에는 전파되지 않는다. */
@@ -20,6 +21,13 @@ public final class JobDeadline {
 
     public void run(Runnable task) {
         ScopedValue.where(CURRENT, this).run(task);
+    }
+
+    /** 별도 실행기로 넘기는 작업에도 현재 기한과 취소 상태를 공유한다. */
+    public static <T> Callable<T> bind(Callable<T> task) {
+        if (!CURRENT.isBound()) return task;
+        var scope = ScopedValue.where(CURRENT, CURRENT.get());
+        return () -> scope.call(task::call);
     }
 
     public void cancel() {

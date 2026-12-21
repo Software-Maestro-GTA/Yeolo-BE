@@ -2,6 +2,7 @@ package com.soma.yeolo.tasteprofile.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.soma.yeolo.global.client.JobDeadline;
 import com.soma.yeolo.global.client.LruCache;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
@@ -11,16 +12,23 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Google Reverse Geocoding으로 사진의 행정구역, 주소와 주소 유형을 한 번에 조회한다.
+ * Google Reverse Geocoding으로 사진의 행정구역, 주소와 주변 시설을 한 번에 조회한다.
  * 같은 좌표 격자에서는 먼저 조회한 사진의 결과를 재사용한다. 불완전한 주소나 오류는 캐시하지 않는다.
  */
 @Slf4j
@@ -36,6 +44,8 @@ public class GoogleReverseGeocodeClient implements ReverseGeocodeClient {
     private final int gridDecimals;
     /** 격자 칸("위도,경도")→캐시 항목 LRU. 동시 접근을 위해 동기화 래핑되어 있다. */
     private final Map<String, GeoLocation> cache;
+    private final Semaphore permits;
+    private final Map<String, CountDownLatch> inFlight = new ConcurrentHashMap<>();
 
     public GoogleReverseGeocodeClient(@Qualifier("restClient") RestClient restClient,
                                       GoogleGeocodeProperties properties) {
@@ -50,55 +60,145 @@ public class GoogleReverseGeocodeClient implements ReverseGeocodeClient {
         }
 
         this.gridDecimals = decimals;
+        this.permits = new Semaphore(properties.maxConcurrencyGlobal(), true);
         this.cache = LruCache.newSynchronized(properties.cacheMaxSize(), "geocode.google.cache-max-size");
     }
 
     @Override
+    public Optional<Batch> batch(Runnable beforeLookup) {
+        return Optional.of(new GoogleBatch(beforeLookup));
+    }
+
+    @Override
     public GeoLocation reverseGeocode(double latitude, double longitude) {
-        BigDecimal lat = BigDecimal.valueOf(latitude);
-        BigDecimal lng = BigDecimal.valueOf(longitude);
-        String cell = lat.setScale(gridDecimals, RoundingMode.HALF_UP).toPlainString()
-                + "," + lng.setScale(gridDecimals, RoundingMode.HALF_UP).toPlainString();
-        GeoLocation cached = cache.get(cell);
-        if (cached != null) {
-            return cached;
+        return reverseGeocode(latitude, longitude, JobDeadline::check);
+    }
+
+    @Override
+    public GeoLocation reverseGeocode(double latitude, double longitude, Runnable beforeLookup) {
+        return new GoogleBatch(beforeLookup).lookup(latitude, longitude);
+    }
+
+    private final class GoogleBatch implements Batch {
+        private final Runnable beforeLookup;
+        private final AtomicReference<RuntimeException> stopped = new AtomicReference<>();
+
+        GoogleBatch(Runnable beforeLookup) {
+            this.beforeLookup = beforeLookup;
         }
 
-        // 격자는 캐시 키에만 쓰고, Google에는 원 좌표를 지수 표기 없이 보낸다.
-        GeoLocation location = geocode(lat, lng);
-        if (!location.isAnalyzable()) {
-            return location;
+        @Override
+        public int maxConcurrency() {
+            return properties.maxConcurrencyPerJob();
         }
-        GeoLocation existing = cache.putIfAbsent(cell, location);
-        return existing == null ? location : existing;
+
+        @Override
+        public String cell(double latitude, double longitude) {
+            return BigDecimal.valueOf(latitude).setScale(gridDecimals, RoundingMode.HALF_UP).toPlainString()
+                    + "," + BigDecimal.valueOf(longitude).setScale(gridDecimals, RoundingMode.HALF_UP).toPlainString();
+        }
+
+        @Override
+        public GeoLocation lookup(double latitude, double longitude) {
+            return cachedLookup(cell(latitude, longitude), latitude, longitude, this);
+        }
+
+        GeoLocation resolvePoint(double latitude, double longitude, GeoLocation cached) throws InterruptedException {
+            if (cached == null) permits.acquire();
+            try {
+                // 동일 격자와 서버 전체 한도를 기다린 뒤에도 동의, 기한과 분석 중단 여부를 확인한다.
+                checkActive();
+                beforeLookup.run();
+                checkActive();
+                if (cached != null) return cached;
+                GeoLocation location = geocode(BigDecimal.valueOf(latitude), BigDecimal.valueOf(longitude));
+                JobDeadline.check();
+                return location;
+            } catch (TemporaryFailure e) {
+                throw e;
+            } catch (RuntimeException e) {
+                // 할당량·인증 오류 시 허가를 넘기기 전에 대기 중인 같은 분석의 전송을 차단한다.
+                stopped.compareAndSet(null, e);
+                throw e;
+            } finally {
+                if (cached == null) permits.release();
+            }
+        }
+
+        private void checkActive() {
+            JobDeadline.check();
+            var cause = stopped.get();
+            if (cause != null) throw cause;
+        }
+    }
+
+    private GeoLocation cachedLookup(String cell, double latitude, double longitude, GoogleBatch batch) {
+        // 다른 사용자의 철회·실패는 전파하지 않고 성공한 값만 공유한다.
+        var done = new CountDownLatch(1);
+        try {
+            CountDownLatch pending;
+            while ((pending = inFlight.putIfAbsent(cell, done)) != null) {
+                pending.await();
+                JobDeadline.check();
+            }
+            try {
+                GeoLocation cached = cache.get(cell);
+                // 격자는 캐시 키에만 쓰고 Google에는 원 좌표를 보낸다.
+                GeoLocation location = batch.resolvePoint(latitude, longitude, cached);
+                if (cached == null && location.isAnalyzable()) cache.put(cell, location);
+                return location;
+            } finally {
+                inFlight.remove(cell, done);
+                done.countDown();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("Google lookup interrupted");
+        }
     }
 
     private GeoLocation geocode(BigDecimal latitude, BigDecimal longitude) {
         // 호출 횟수만 기록하고 API 키, 좌표, 주소를 로그에 남기지 않는다.
         log.info("Google Geocoding 호출");
-        String uri = UriComponentsBuilder.fromUriString(properties.geocodeUrl())
+        var query = UriComponentsBuilder.fromUriString(properties.geocodeUrl())
                 .queryParam("latlng", latitude.toPlainString() + "," + longitude.toPlainString())
-                .queryParam("language", properties.language())
-                .queryParam("key", properties.apiKey())
-                .build()
-                .toUriString();
+                .queryParam("language", properties.language());
+        if (properties.addressDescriptorsEnabled()) {
+            query.queryParam("extra_computations", "ADDRESS_DESCRIPTORS");
+        }
+        String uri = query.queryParam("key", properties.apiKey()).build().toUriString();
         try {
             String body = restClient.get().uri(uri).retrieve().body(String.class);
             JsonNode root = OBJECT_MAPPER.readTree(body);
             return switch (root.path("status").asText()) {
                 case "ZERO_RESULTS" -> new GeoLocation(null, null, null, null, null, List.of());
-                case "OK" -> toLocation(root.path("results").path(0));
+                case "OK" -> resolve(root);
+                case "UNKNOWN_ERROR" -> throw new TemporaryFailure();
                 default -> throw new BusinessException(ErrorCode.REVERSE_GEOCODE_FAILED);
             };
         } catch (BusinessException e) {
             throw e;
+        } catch (ResourceAccessException e) {
+            JobDeadline.check();
+            throw new TemporaryFailure();
         } catch (RestClientResponseException e) {
             log.error("Google geocode rejected: {}", e.getStatusCode());
+            if (e.getStatusCode().is5xxServerError()) throw new TemporaryFailure();
             throw new BusinessException(ErrorCode.REVERSE_GEOCODE_FAILED);
         } catch (Exception e) {
             log.error("Google geocode failed: {}", e.getClass().getSimpleName());
             throw new BusinessException(ErrorCode.REVERSE_GEOCODE_FAILED);
         }
+    }
+
+    private GeoLocation resolve(JsonNode root) {
+        JsonNode results = root.path("results");
+        GeoLocation address = toLocation(results.path(0));
+        // 첫 결과가 시설/건물만 담으면 뒤의 완전한 주소에서 행정구역을 얻는다.
+        for (int i = 1; i < results.size() && !address.isAnalyzable(); i++) {
+            address = toLocation(results.path(i));
+        }
+        return GooglePlaceMatcher.match(root, address);
     }
 
     /**

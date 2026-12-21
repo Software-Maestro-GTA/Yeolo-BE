@@ -47,6 +47,10 @@ public class ImageMetadataPreprocessor {
 
         List<ImageMetadata> selected = select(List.copyOf(unique.values()));
         log.info("취향 분석 전처리 - 사진 {}장 중 {}장 역지오코딩", images.size(), selected.size());
+        var batch = reverseGeocodeClient.batch(beforeLookup);
+        if (batch.isPresent()) {
+            return new ParallelImageGeocoder(batch.get()).lookup(selected, MIN_IMAGES);
+        }
         List<PreprocessedImage> result = new ArrayList<>(selected.size());
         for (int i = 0; i < selected.size(); i++) {
             // 남은 사진을 모두 처리해도 5장을 채울 수 없다면 추가 지오코딩을 중단한다.
