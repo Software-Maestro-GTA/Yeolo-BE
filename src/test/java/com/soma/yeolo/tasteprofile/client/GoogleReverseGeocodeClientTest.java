@@ -75,12 +75,13 @@ class GoogleReverseGeocodeClientTest {
         clientBuilder = RestClient.builder();
         server = MockRestServiceServer.bindTo(clientBuilder).build();
         client = new GoogleReverseGeocodeClient(clientBuilder.build(),
-                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 3, 4096));
+                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 3, 4096, true, 4, 16));
     }
 
     @Test
     void 역지오코딩_한_번으로_행정구역과_주소_유형을_채운다() {
-        server.expect(ExpectedCount.once(), requestTo(GEOCODE_URL + "?latlng=33.45,126.94&language=ko&key=test-key"))
+        server.expect(ExpectedCount.once(), requestTo(GEOCODE_URL
+                        + "?latlng=33.45,126.94&language=ko&extra_computations=ADDRESS_DESCRIPTORS&key=test-key"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(GEOCODE_OK, MediaType.APPLICATION_JSON));
 
@@ -92,6 +93,42 @@ class GoogleReverseGeocodeClientTest {
         assertThat(location.district()).isEqualTo("성산읍");
         assertThat(location.placeName()).isEqualTo("대한민국 제주특별자치도 서귀포시 성산읍");
         assertThat(location.placeTypes()).containsExactly("political");
+        server.verify();
+    }
+
+    @Test
+    void 주변_정보를_끄면_추가_파라미터_없이_전체_results로_보완한다() {
+        var basic = new GoogleReverseGeocodeClient(clientBuilder.build(),
+                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 4, 4096, false, 4, 16));
+        String response = GEOCODE_OK.replace("\"results\": [{", """
+                "results": [{
+                    "types":["park"],
+                    "address_components":[{"long_name":"성산공원","types":["park"]}]
+                },{
+                """);
+        server.expect(requestTo(GEOCODE_URL + "?latlng=33.45,126.94&language=ko&key=test-key"))
+                .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+        var location = basic.reverseGeocode(33.45, 126.94);
+        assertThat(location.city()).isEqualTo("서귀포시");
+        assertThat(location.placeName()).isEqualTo("성산공원");
+        server.verify();
+    }
+
+    @Test
+    void 한_번의_조회에서_시설과_행정구역을_결합한다() {
+        String response = GEOCODE_OK.replace("\"status\": \"OK\"", """
+                "address_descriptor": {"landmarks": [{
+                  "display_name":{"text":"성산 미술관"},
+                  "types":["museum","point_of_interest"], "spatial_relationship":"WITHIN"
+                }]}, "status":"OK"
+                """);
+        server.expect(requestTo(containsString("extra_computations=ADDRESS_DESCRIPTORS")))
+                .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+
+        var location = client.reverseGeocode(33.45, 126.94);
+        assertThat(location.placeName()).isEqualTo("성산 미술관");
+        assertThat(location.placeTypes()).contains("museum");
+        assertThat(location.city()).isEqualTo("서귀포시");
         server.verify();
     }
 
@@ -337,10 +374,10 @@ class GoogleReverseGeocodeClientTest {
     @Test
     void 격자_자릿수가_범위를_벗어나면_기동_시_거부한다() {
         assertThatThrownBy(() -> new GoogleReverseGeocodeClient(clientBuilder.build(),
-                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 8, 4096)))
+                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 8, 4096, true, 4, 16)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new GoogleReverseGeocodeClient(clientBuilder.build(),
-                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 2, 4096)))
+                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 2, 4096, true, 4, 16)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -348,7 +385,7 @@ class GoogleReverseGeocodeClientTest {
     @Test
     void 캐시_크기가_0이면_기동_시_거부한다() {
         assertThatThrownBy(() -> new GoogleReverseGeocodeClient(clientBuilder.build(),
-                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 3, 0)))
+                new GoogleGeocodeProperties("test-key", GEOCODE_URL, "ko", 3, 0, true, 4, 16)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("cache-max-size");
     }
