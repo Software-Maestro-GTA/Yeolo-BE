@@ -17,3 +17,8 @@ README.md
 .env.local
 **/.oci
 **/*.pem
+
+# Production Compose secrets and server data
+env/
+.env.prod
+backups/

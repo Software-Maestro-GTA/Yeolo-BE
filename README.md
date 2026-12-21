@@ -34,6 +34,93 @@ DB와 AI가 준비되면 BE가 시작되고 세 서비스의 상태 검사가 �
 - `docker compose stop`으로 중지하고 `docker compose up -d --wait`로 다시 시작합니다.
   PostgreSQL과 AI 코스 이력은 각각 Docker 볼륨에 남습니다. `down -v`는 이 데이터를 삭제합니다.
 
+## Lightsail 운영 환경
+
+[compose.prod.yaml](compose.prod.yaml)은 `yeolo-prod` 전용이다. 로컬은 계속 `bash scripts/dev.sh`를
+사용한다. 두 환경의 컨테이너, 네트워크, 데이터 볼륨과 키는 분리된다. 같은 호스트에서 함께
+시험할 때는 운영 설정에 `YEOLO_PROD_BE_PORT=18089`처럼 비어 있는 포트를 지정한다.
+
+### 최초 준비
+
+최초 한 번만 관리자가 이 저장소의 운영 Compose와 수신 스크립트를 설치한다. 서버에는 Docker Compose
+2.30 이상, SSM 하이브리드 등록과 Parameter Store 읽기 권한이 필요하다. 다음은 세 파일을 같은 구조로
+옮긴 뒤 서버의 임시 디렉터리에서 실행한다. 이후 이 파일들을 바꿀 때에도 관리자가 검토 후 갱신한다.
+
+```bash
+sudo apt-get install -y --no-install-recommends python3-boto3
+sudo install -d -m 0750 /opt/yeolo /opt/yeolo/scripts
+sudo install -d -m 0700 /opt/yeolo/env
+sudo install -m 0640 compose.prod.yaml /opt/yeolo/
+sudo install -m 0640 scripts/deploy.py /opt/yeolo/scripts/
+sudo install -m 0750 scripts/deploy.sh /opt/yeolo/scripts/
+```
+
+1. 두 저장소에서 [배포 워크플로](#ci와-배포)의 최초 준비가 성공했는지 확인한다.
+   자동 준비가 없었다면 각 저장소에서 `prepare`를 실행한다. 두 서비스가 모두 준비돼야 Compose를 실행할 수 있다.
+2. 각 저장소의 GitHub `production` 설정을 바탕으로 서버가 환경 파일을 자동 생성한다.
+   BE 배포는 공통 키와 BE 설정을, AI 배포는 AI 설정을 관리한다. 이미지 주소는 각 배포가 `env/prod.env`에 갱신한다.
+   서버의 `env/*.env`는 root만 읽는다. 서비스별 파일은 raw 형식이므로 값에 따옴표를 덧붙이지 않는다.
+   공통 키는 각각 32바이트 난수의 hex 문자열을 권장한다. DB 비밀번호와 내부 키 변경은 DB·두 앱을 함께 조정해야 하므로 자동 교체가 차단된다.
+3. 아래 최초 기동 절차에서 DB 복원 여부에 맞는 방법을 선택한다. 이후 자동 배포는 `--no-deps`로 대상만 교체한다.
+   기동 실패 시 이전 이미지와 설정으로 해당 서비스만 복구를 시도한다. DB 마이그레이션과 볼륨은 되돌리지 않는다.
+   정리할 때 복구용 이미지를 보존한다. 동시 배포는 서버 파일 잠금으로 직렬화된다.
+
+`scripts/release.py`는 두 저장소에 동일하게 유지한다. 각 서비스의 환경 설정과 BE 공통 설정은 각각
+4,096바이트 이하의 표준 SecureString이다. SSM 문서의 `Digest`는 이미지 다이제스트, 설정과 단기 자격 증명을 포함한
+전체 요청의 SHA-256이다. 요청이 덮어써지면 설치를 중단한다. `docker compose config`는 비밀값을 출력하므로
+검증 시 `config --quiet`만 사용한다.
+
+### 실행
+
+스키마가 준비된 서버에서는 다음 한 줄로 세 서비스를 실행한다.
+
+```bash
+sudo docker compose --env-file /opt/yeolo/env/prod.env -f /opt/yeolo/compose.prod.yaml up -d --no-build --wait
+```
+
+**신규 빈 DB만** 최초 한 번 아래 명령으로 누락된 테이블을 생성한다. 완료되면 위의 일반 실행
+명령을 다시 실행해 `validate`로 전환한다. [Flyway](#jobs-테이블과-flyway)는 전체 스키마를 생성하지 않는다.
+
+```bash
+sudo env YEOLO_PROD_DDL_AUTO=update docker compose --env-file /opt/yeolo/env/prod.env -f /opt/yeolo/compose.prod.yaml up -d --no-build --wait
+```
+
+소스에서 직접 빌드할 때는 `Yeolo-BE`와 `Yeolo-AI`를 나란히 두고 BE 루트에 `env/`를 만든다.
+아래 세 파일에 테스트용 값을 `이름=값` 형식으로 적는다. 이미지 이름은 기본값을 사용한다.
+
+| 파일 | 설정 |
+| --- | --- |
+| `env/prod.env` | `YEOLO_PROD_POSTGRES_PASSWORD`, `YEOLO_PROD_DB_PASSWORD`, `YEOLO_PROD_JWT_SECRET`, `YEOLO_PROD_INTERNAL_KEY` |
+| `env/be.env` | [BE 배포 워크플로](.github/workflows/deploy-production.yml)의 `APP_` 항목에서 맨 앞 `APP_`만 제거한 이름 |
+| `env/ai.env` | Yeolo-AI의 `.github/workflows/deploy-production.yml`에서 같은 방식으로 확인한 이름 |
+
+예를 들어 `APP_GOOGLE_MAPS_API_KEY`는 `GOOGLE_MAPS_API_KEY`로 작성한다. BE 루트에서 아래 명령을 실행한다.
+이 경우에도 빈 DB 최초 기동에만 명령 앞에 `YEOLO_PROD_DDL_AUTO=update`를 붙인다.
+
+```bash
+docker compose --env-file env/prod.env -f compose.prod.yaml up -d --build --wait
+```
+
+기존 데이터 이전 시에는 백업 후 `up -d --wait db`로 DB만 먼저 띄우고 앱 역할 `yeolo`가
+테이블을 소유하도록 복원한다. 이전 DB에 `update`를 적용하지 않는다. 초기 역할 생성과 암호
+설정은 빈 PostgreSQL 볼륨에서만 실행되므로 비밀번호 변경 시 DB 역할도 함께 갱신한다.
+
+### 확인 및 중지
+
+```bash
+sudo docker compose --env-file /opt/yeolo/env/prod.env -f /opt/yeolo/compose.prod.yaml ps
+curl -fsS http://127.0.0.1:8080/actuator/health
+```
+
+세 서비스가 모두 `healthy`이고 BE가 `UP`인지 확인한다. Cloudflare Tunnel은 호스트의
+`127.0.0.1:8080`으로 연결하고 AI와 DB의 포트는 공개하지 않는다.
+
+서비스를 중지할 때만 아래 명령을 사용한다. `down -v`는 PostgreSQL과 AI 코스 이력 볼륨까지 삭제한다.
+
+```bash
+sudo docker compose --env-file /opt/yeolo/env/prod.env -f /opt/yeolo/compose.prod.yaml stop
+```
+
 ## Docker 없이 BE만 로컬 실행
 
 JDK 25 LTS의 최신 보안 패치 버전(최소 25.0.5.1)을 설치하고 `JAVA_HOME` 또는 `PATH`에 설정합니다. Gradle은 저장소의 Wrapper를 사용하며 첫 실행에서 필요한 배포본과 의존성을 내려받습니다. 작업 지침과 검증 범위는 [개발 하네스](.agents/AGENTS.md)를 참고합니다.
@@ -197,7 +284,7 @@ YEOLO_OCI_CONFIG_DIR="$HOME/.yeolo-oci" docker compose -f compose.yaml -f compos
 ## 코스 상세의 일차별 지도 설정 (선택)
 
 Google Cloud에서 [Maps Static API](https://developers.google.com/maps/documentation/maps-static/start)를 활성화합니다.
-Docker는 `Yeolo-BE/.env`에, 직접 실행할 때는 BE 환경변수에, 배포할 때는 GitHub의 dev·prod 환경별 Secrets에 두 값을 설정합니다.
+Docker는 `Yeolo-BE/.env`에, 직접 실행할 때는 BE 환경변수에, 배포할 때는 GitHub의 `production` 환경 Secrets에 두 값을 설정합니다.
 
 - `GOOGLE_STATIC_MAPS_API_KEY`는 지도 URL에 공개됩니다. Maps Static API만 허용하는 전용 키를 발급하고
   서명 없는 요청 할당량을 0으로 설정합니다. 역지오코딩용 `GOOGLE_MAPS_API_KEY`는 재사용하지 않습니다.
@@ -222,4 +309,17 @@ git submodule update --init -- .agents/Yeolo-SPEC
 
 [Validate](.github/workflows/validate.yml)는 PR을 열거나 업데이트할 때, `dev` 또는 `main`에 푸시할 때 실행됩니다. GitHub Actions에서 수동으로 검증할 수도 있습니다.
 
-개발과 테스트는 로컬에서 진행하며 별도 dev 서버는 운영하지 않습니다. Oracle Cloud에 prod 서버를 구축할 때까지 서버 배포는 중단합니다. [기존 AWS prod 설정](.github/disabled/aws-prod.yml.disabled)은 참고용으로만 보관하며 GitHub Actions에서 실행되지 않습니다.
+[Deploy production](.github/workflows/deploy-production.yml)은 같은 저장소의 `dev` → `main` PR이 머지되면
+병합 결과를 다시 검증하고 Linux amd64 이미지를 GHCR에 올립니다. 서울 Lightsail의 `be`만 이미지
+다이제스트로 교체합니다. dev 푸시, main 직접 푸시, 다른 브랜치의 PR과 미병합 종료는 자동 배포하지 않습니다.
+
+GitHub **Actions → Deploy production → Run workflow**에서 `main`을 선택합니다.
+
+- `check`는 OIDC와 SSM 문서의 Docker·터널 상태를 확인합니다. 이미지와 설정은 변경하지 않습니다.
+- `prepare`는 해당 컨테이너가 없는 최초 설치에서 이미지와 환경 파일만 준비합니다. 자동 배포에서도 DB와 대상 컨테이너가 모두 없으면 준비만 하고 안내를 남깁니다.
+- `deploy`는 현재 main을 다시 빌드하고 GitHub `production` 변경값을 반영합니다. DB가 healthy여야 하고 BE는 AI 상태도 확인합니다. 환경 변수만 바꿔도 이 모드로 반영할 수 있습니다.
+
+환경별 AWS 역할과 전용 SSM 문서는 GitHub `production`에서 관리합니다. 이미지 게시와 배포 권한은 분리됩니다.
+GHCR 패키지 생성과 해당 저장소의 Actions 읽기·쓰기가 허용돼야 합니다. 배포 작업의 단기 읽기 토큰과
+설정은 SSM SecureString으로 전달합니다. 개인 토큰이나 AWS 장기 액세스 키를 등록할 필요가 없습니다.
+실행 실패 시 Actions에 표시된 명령 ID로 서울 리전의 Systems Manager → Run Command에서 확인합니다.

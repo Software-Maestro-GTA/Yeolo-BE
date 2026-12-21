@@ -21,6 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test production release isolation and rollback
+        run: python3 -B scripts/test_deploy.py
+
       - name: Set up JDK 25 LTS
         uses: actions/setup-java@v5
         with:

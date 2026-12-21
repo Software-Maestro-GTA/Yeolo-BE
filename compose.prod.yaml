@@ -1,0 +1,112 @@
+name: yeolo-prod
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 768m
+    environment:
+      POSTGRES_DB: yeolo
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${YEOLO_PROD_POSTGRES_PASSWORD:?Set the PostgreSQL admin password}
+      APP_DB_PASSWORD: ${YEOLO_PROD_DB_PASSWORD:?Set the application database password}
+    configs:
+      - source: init-app-role
+        target: /docker-entrypoint-initdb.d/01-app-role.sql
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$APP_DB_PASSWORD" psql -h 127.0.0.1 -U yeolo -d yeolo
+          -w -c 'SELECT 1' >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  ai:
+    image: ${YEOLO_PROD_AI_IMAGE:-yeolo-prod-ai:source}
+    build: ../Yeolo-AI
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 1024m
+    env_file:
+      - path: ./env/ai.env
+        format: raw
+    environment:
+      INTERNAL_API_KEY: ${YEOLO_PROD_INTERNAL_KEY:?Set the shared BE and AI key}
+      COURSE_HISTORY_PATH: /app/.data/course_history.sqlite3
+    volumes:
+      - course-history:/app/.data
+    networks: [application]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  be:
+    image: ${YEOLO_PROD_BE_IMAGE:-yeolo-prod-be:source}
+    build: .
+    pull_policy: never
+    restart: unless-stopped
+    stop_grace_period: 90s
+    mem_limit: 1408m
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+    env_file:
+      - path: ./env/be.env
+        format: raw
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      JAVA_OPTS: "-XX:MaxRAMPercentage=55.0 -XX:+ExitOnOutOfMemoryError"
+      DB_URL: jdbc:postgresql://db:5432/yeolo
+      DB_USERNAME: yeolo
+      DB_PASSWORD: ${YEOLO_PROD_DB_PASSWORD:?Set the application database password}
+      JPA_DDL_AUTO: ${YEOLO_PROD_DDL_AUTO:-validate}
+      JWT_SECRET: ${YEOLO_PROD_JWT_SECRET:?Set the production JWT secret}
+      AI_BASE_URL: http://ai:8000
+      INTERNAL_API_KEY: ${YEOLO_PROD_INTERNAL_KEY:?Set the shared BE and AI key}
+    ports:
+      - "127.0.0.1:${YEOLO_PROD_BE_PORT:-8080}:8080"
+    networks: [application, database]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          grep -q '^HTTP/1[.]1 200 ' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 90s
+
+networks:
+  application:
+  database:
+    internal: true
+
+volumes:
+  postgres-data:
+  course-history:
+
+# PostgreSQL 공식 이미지가 빈 볼륨에서만 실행한다. 앱에는 관리자 권한을 주지 않는다.
+configs:
+  init-app-role:
+    content: |
+      \getenv app_password APP_DB_PASSWORD
+      CREATE ROLE yeolo LOGIN PASSWORD :'app_password';
+      GRANT CONNECT ON DATABASE yeolo TO yeolo;
+      GRANT USAGE, CREATE ON SCHEMA public TO yeolo;

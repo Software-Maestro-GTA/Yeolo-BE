@@ -64,3 +64,7 @@ docs/postman/*.postman_collection.json
 
 # macOS Finder 메타데이터
 .DS_Store
+
+# Production Compose runtime files
+/env/*.env
+/.env.prod
