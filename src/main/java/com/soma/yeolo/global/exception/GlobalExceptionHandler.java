@@ -1,8 +1,10 @@
 package com.soma.yeolo.global.exception;
 
+import com.soma.yeolo.global.logging.RequestLoggingFilter;
 import com.soma.yeolo.global.response.ApiResponse;
 import com.soma.yeolo.global.sse.SseEmitters;
 import com.soma.yeolo.job.JobAlreadyRunningException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -47,12 +49,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> handleBusiness(
-            BusinessException e, HttpServletResponse response) {
+            BusinessException e, HttpServletRequest request, HttpServletResponse response) {
         ErrorCode code = e.getErrorCode();
         if (code.getHttpStatus().is5xxServerError()) {
             log.error("BusinessException(5xx): {}", code, e);
         } else {
-            log.warn("BusinessException: {} - {}", code, e.getMessage());
+            RequestLoggingFilter.recordClientError(request, code);
+            log.warn("BusinessException: {}", code);
         }
         return envelope(code.getHttpStatus(), code.getMessage(), code.sessionDetails(), response);
     }
@@ -104,7 +107,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e,
                                                                 HttpServletResponse response) {
-        log.warn("요청 값의 형식이 올바르지 않다: {}={}", e.getName(), e.getValue());
+        log.warn("요청 값의 형식이 올바르지 않다: {}", e.getName());
         return envelope(ErrorCode.INVALID_REQUEST.getHttpStatus(),
                 "잘못된 %s 입니다.".formatted(e.getName()), response);
     }
@@ -118,7 +121,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnreadable(HttpMessageNotReadableException e,
                                                               HttpServletResponse response) {
         ErrorCode code = ErrorCode.INVALID_REQUEST;
-        log.warn("요청 본문을 읽을 수 없다: {}", e.getMostSpecificCause().getMessage());
+        log.warn("요청 본문을 읽을 수 없다");
         return envelope(code.getHttpStatus(), code.getMessage(), response);
     }
 
