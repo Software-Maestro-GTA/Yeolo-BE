@@ -51,6 +51,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -159,17 +160,10 @@ class JobStreamsTest {
     }
 
     @Test
-    void 키_없는_요청도_목적지를_확인하고_AI에는_등록된_표시명만_보낸다() throws Exception {
-        mvc.perform(post(COURSES).header("Authorization", bearer)
-                        .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON)
-                        .content(BODY.replace("대한민국", "일본")))
-                .andExpect(status().isBadRequest()).andExpect(request().asyncNotStarted());
-        verifyNoInteractions(ai);
-
+    void AI에는_등록된_목적지_표시명만_보낸다() throws Exception {
         when(ai.generateCourse(any(), any())).thenReturn(CourseResultFixture.valid());
         String body = BODY.replace("대한민국", " 대한 민국 ").replace("제주", " 제 주 ");
-        var generated = stream(post(COURSES).header("Authorization", bearer)
-                .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON).content(body));
+        var generated = stream(start(COURSES, id.toString(), body));
         assertThat(result(generated)).contains("event:complete");
         verify(ai).generateCourse(argThat(input ->
                 input.tripCondition().destinationCountry().equals("대한민국")
@@ -295,12 +289,38 @@ class JobStreamsTest {
         verifyNoInteractions(taste, geocoding);
     }
 
-    @Test
-    void 잘못된_키와_없는_작업은_SSE_전에_거절한다() throws Exception {
-        for (String invalid : new String[]{"", "1-1-1-1-1", "not-uuid"}) {
-            mvc.perform(start(COURSES, invalid, BODY)).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.status").value(400));
+    @ParameterizedTest
+    @ValueSource(strings = {COURSES, TASTE})
+    void 멱등성_키가_없으면_작업을_시작하지_않고_400_JSON을_반환한다(String path) throws Exception {
+        String body = path.equals(COURSES) ? BODY : tasteRequest();
+        mvc.perform(post(path).header("Authorization", bearer)
+                        .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(request().asyncNotStarted())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString("Idempotency-Key")))
+                .andExpect(jsonPath("$.data").value(Matchers.nullValue()));
+        verifyNoInteractions(ai, taste, geocoding);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {COURSES, TASTE})
+    void 잘못된_멱등성_키는_SSE_전에_거절한다(String path) throws Exception {
+        String body = path.equals(COURSES) ? BODY : tasteRequest();
+        for (String invalid : new String[]{"", " ", "1-1-1-1-1", "not-uuid"}) {
+            mvc.perform(start(path, invalid, body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(request().asyncNotStarted())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message").value("작업 ID 형식이 올바르지 않습니다."));
         }
+        verifyNoInteractions(ai, taste, geocoding);
+    }
+
+    @Test
+    void 재구독할_때_잘못된_키와_없는_작업은_SSE_전에_거절한다() throws Exception {
         mvc.perform(get(COURSE_EVENTS, "invalid").header("Authorization", bearer))
                 .andExpect(status().isBadRequest());
         mvc.perform(events(COURSE_EVENTS)).andExpect(status().isNotFound());

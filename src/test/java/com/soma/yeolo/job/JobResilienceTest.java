@@ -103,13 +103,14 @@ class JobResilienceTest {
     }
 
     @Test
-    void 키가_없는_구버전도_실행_제한은_적용하고_늦은_저장을_막는다() throws Exception {
+    void 기한이_지나면_워커가_인터럽트를_삼켜도_늦은_저장을_막는다() throws Exception {
+        var key = key();
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var interrupted = new CountDownLatch(1);
         var saved = new AtomicBoolean();
         try {
-            streams.start(key().userId(), COURSE_GENERATION, null, "body", progress -> {
+            streams.start(key.userId(), COURSE_GENERATION, key.jobId().toString(), "body", progress -> {
                 started.countDown();
                 try {
                     release.await(10, TimeUnit.SECONDS);
@@ -123,6 +124,7 @@ class JobResilienceTest {
             }, new MockHttpServletResponse());
             assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
             assertThat(interrupted.await(4, TimeUnit.SECONDS)).isTrue();
+            awaitTimeout(key);
             assertThat(saved).isFalse();
         } finally {
             release.countDown();

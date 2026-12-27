@@ -41,17 +41,6 @@ public class JobStreams {
 
     public SseEmitter start(UUID userId, JobType type, String header, Object request, Supplier<JobTask> createTask,
                             HttpServletResponse response) {
-        if (header == null) {
-            JobTask task = createTask.get();
-            SseEmitter emitter = emitter(userId, type, response);
-            SseStream stream = new SseStream(emitter);
-            workers.startLegacy(store.legacyDeadline(type), () -> {
-                try (var beat = heartbeat.start(stream)) {
-                    task.streamTo(stream);
-                }
-            }, () -> stream.finish("error", JobStore.timeout()));
-            return emitter;
-        }
         JobKey key = JobKey.parse(userId, header);
         // 검증과 실행 준비를 등록 직전에 한 번만 하고, 트랜잭션이 끝난 뒤 같은 작업을 실행한다.
         SingletonSupplier<JobTask> task = SingletonSupplier.of(createTask);

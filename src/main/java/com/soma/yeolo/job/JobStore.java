@@ -124,10 +124,6 @@ public class JobStore {
         return job.createdAt().plus(timeoutFor(job.type()));
     }
 
-    public Instant legacyDeadline(JobType type) {
-        return clock.instant().plus(timeoutFor(type));
-    }
-
     private Instant timeoutCutoff(JobType type) {
         return clock.instant().minus(timeoutFor(type));
     }

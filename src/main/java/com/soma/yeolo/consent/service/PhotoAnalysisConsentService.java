@@ -84,7 +84,7 @@ public class PhotoAnalysisConsentService implements PhotoAnalysisConsentChecker 
         }
     }
 
-    /** 작업 키가 없는 앱도 검증과 결과 저장 사이에 철회나 탈퇴가 끼어들 수 없게 한다. */
+    /** 검증과 결과 저장 사이에 철회나 탈퇴가 끼어들 수 없게 한다. */
     @Transactional
     public <T> T saveIfApproved(Approval approval, Supplier<T> save) {
         checkAnalysis(approval);

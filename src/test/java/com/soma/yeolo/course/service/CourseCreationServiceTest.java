@@ -1,5 +1,6 @@
 package com.soma.yeolo.course.service;
 
+import static com.soma.yeolo.job.JobTaskTestSupport.streamTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
@@ -16,7 +17,6 @@ import com.soma.yeolo.course.service.port.CourseRepository;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.sse.Progress;
-import com.soma.yeolo.global.sse.SseStream;
 import com.soma.yeolo.location.service.DestinationReader.Destination;
 import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -182,7 +182,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         // LOADING_TASTE_PREFERENCE + GENERATING_COURSE + complete = send 3회, 정상 종료
         verify(emitter, times(3)).send(any(SseEventBuilder.class));
@@ -201,7 +201,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         JsonNode place = MAPPER.readTree(courses.saved.getFirst().itineraryJson())
                 .path("days").get(0).path("stops").get(0).path("place");
@@ -216,7 +216,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         JsonNode stop = MAPPER.readTree(courses.saved.getFirst().itineraryJson())
                 .path("days").get(0).path("stops").get(0);
@@ -230,7 +230,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.empty();
         mbtiReader.mbti = null;
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         // LOADING progress(1) + error(1) = send 2회
         verify(emitter, times(2)).send(any(SseEventBuilder.class));
@@ -246,7 +246,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         assertThat(aiClient.lastRequest.tripCondition().budget()).isEqualByComparingTo(BigDecimal.valueOf(500_000));
     }
@@ -259,7 +259,7 @@ class CourseCreationServiceTest {
         aiClient.result = CourseResultFixture.valid();
         userLanguage = "en";
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         assertThat(aiClient.lastRequest.language()).isEqualTo("en");
     }
@@ -272,7 +272,7 @@ class CourseCreationServiceTest {
         mbtiReader.mbti = Mbti.ENFP;
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         assertThat(aiClient.lastRequest.mbti()).isEqualTo("ENFP");
         assertThat(aiClient.lastRequest.tasteProfile()).isNotNull();
@@ -286,7 +286,7 @@ class CourseCreationServiceTest {
         mbtiReader.mbti = Mbti.INTJ;
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         assertThat(aiClient.lastRequest.mbti()).isEqualTo("INTJ");
         assertThat(aiClient.lastRequest.tasteProfile()).isNull();
@@ -302,7 +302,7 @@ class CourseCreationServiceTest {
         mbtiReader.mbti = null;
         aiClient.result = CourseResultFixture.valid();
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         assertThat(aiClient.lastRequest.mbti()).isNull();
         assertThat(aiClient.lastRequest.tasteProfile()).isNotNull();
@@ -315,7 +315,7 @@ class CourseCreationServiceTest {
         tasteProfiles.latest = Optional.of(savedProfile(userId));
         aiClient.failure = new BusinessException(ErrorCode.AI_COURSE_GENERATION_ERROR);
 
-        service().create(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().create(userId, request()), emitter);
 
         // LOADING(1) + GENERATING(2) + error(3) = send 3회
         verify(emitter, times(3)).send(any(SseEventBuilder.class));

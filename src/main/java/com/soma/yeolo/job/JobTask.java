@@ -5,7 +5,6 @@ import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.response.ApiResponse;
 import com.soma.yeolo.global.sse.Progress;
-import com.soma.yeolo.global.sse.SseStream;
 import java.util.HashSet;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
@@ -43,11 +42,5 @@ public interface JobTask {
             LoggerFactory.getLogger(JobTask.class).error("Job processing failed", e);
             fail.accept(ApiResponse.error(500, ErrorCode.INTERNAL_ERROR.getMessage()));
         }
-    }
-
-    /** 키가 없는 구버전은 재구독용 행을 만들지 않는다. */
-    default void streamTo(SseStream stream) {
-        execute(p -> stream.send("progress", p),
-                save -> stream.finish("complete", save.get()), e -> stream.finish("error", e));
     }
 }
