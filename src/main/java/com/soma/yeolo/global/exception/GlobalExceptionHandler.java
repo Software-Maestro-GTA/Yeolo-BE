@@ -1,6 +1,7 @@
 package com.soma.yeolo.global.exception;
 
 import com.soma.yeolo.global.response.ApiResponse;
+import com.soma.yeolo.global.sse.SseEmitters;
 import com.soma.yeolo.job.JobAlreadyRunningException;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -181,11 +182,15 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler({AsyncRequestNotUsableException.class, AsyncRequestTimeoutException.class})
     public void handleAsyncRequestUnusable(Exception e) {
-        log.warn("비동기 응답을 종료할 수 없다(클라이언트 이탈 또는 타임아웃): {}", e.toString());
+        SseEmitters.reportAsyncError(e);
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e, HttpServletResponse response) {
+        // 이미 열린 SSE 요청의 IOException 등이 원래 타입으로 재디스패치될 수 있다.
+        if (response != null && response.isCommitted() && SseEmitters.reportIfStreaming(e)) {
+            return null;
+        }
         log.error("Unexpected error", e);
         ErrorCode code = ErrorCode.INTERNAL_ERROR;
         return envelope(code.getHttpStatus(), code.getMessage(), response);

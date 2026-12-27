@@ -3,7 +3,6 @@ package com.soma.yeolo.job;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.response.ApiResponse;
-import com.soma.yeolo.global.sse.SseEmitters;
 import com.soma.yeolo.global.sse.SseHeartbeat;
 import com.soma.yeolo.global.sse.SseProperties;
 import com.soma.yeolo.global.sse.SseResponses;
@@ -96,13 +95,9 @@ public class JobStreams {
         return subscribe(job, response);
     }
 
-    private SseEmitter emitter(UUID user, JobType type, HttpServletResponse response) {
-        SseResponses.applyStreamingHeaders(response);
-        return SseEmitters.create(type.name(), properties.streamTimeoutMs(), user);
-    }
-
     private SseEmitter subscribe(JobSnapshot job, HttpServletResponse response) {
-        SseEmitter emitter = emitter(job.key().userId(), job.type(), response);
+        SseResponses.applyStreamingHeaders(response);
+        SseEmitter emitter = new SseEmitter(properties.streamTimeoutMs());
         Subscription listener = new Subscription(job, emitter);
         listener.attach();
         return emitter;
@@ -137,7 +132,7 @@ public class JobStreams {
 
         Subscription(JobSnapshot job, SseEmitter emitter) {
             this.job = job;
-            this.stream = new SseStream(emitter);
+            this.stream = new SseStream(emitter, job.type().name());
             this.beat = heartbeat.start(stream);
             emitter.onCompletion(this::close);
             emitter.onTimeout(this::close);

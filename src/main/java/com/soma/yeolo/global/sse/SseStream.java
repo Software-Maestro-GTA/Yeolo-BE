@@ -1,6 +1,5 @@
 package com.soma.yeolo.global.sse;
 
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -18,21 +17,27 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * 클라이언트 이탈은 장애가 아니라 정상적인 종료 사유이므로 호출부도 이를 에러로 다루지 않는다.
  * heartbeat 스레드와 워커 스레드가 동시에 쓸 수 있어 전송은 직렬화한다.
  */
-@Slf4j
 public class SseStream {
 
     private final SseEmitter emitter;
+    private final SseEmitters signals;
     private final Object lock = new Object();
 
     private boolean open = true;
 
     public SseStream(SseEmitter emitter) {
+        this(emitter, "unknown");
+    }
+
+    public SseStream(SseEmitter emitter, String streamName) {
         this.emitter = emitter;
+        this.signals = SseEmitters.registerCallbacks(emitter, streamName);
     }
 
     /** 명세의 이름 있는 이벤트를 전송한다. 이미 끊겼거나 전송에 실패하면 {@code false}. */
     public boolean send(String eventName, Object payload) {
-        return write(SseEmitter.event().name(eventName).data(payload, MediaType.APPLICATION_JSON));
+        return write(SseEmitter.event().name(eventName).data(payload, MediaType.APPLICATION_JSON),
+                "complete".equals(eventName) || "error".equals(eventName));
     }
 
     /**
@@ -40,7 +45,7 @@ public class SseStream {
      * 규격상 클라이언트가 무시하는 라인이라 명세의 이벤트 계약에는 영향이 없다.
      */
     public boolean sendHeartbeat() {
-        return write(SseEmitter.event().comment("keepalive"));
+        return write(SseEmitter.event().comment("keepalive"), false);
     }
 
     /** 기한 만료와 정상 완료가 경합해도 첫 번째 최종 이벤트만 보낸다. */
@@ -61,16 +66,18 @@ public class SseStream {
             try {
                 emitter.complete();
             } catch (Exception e) {
-                log.debug("SSE complete 실패(이미 종료된 스트림): {}", e.toString());
+                signals.error(e);
             }
         }
     }
 
-    private boolean write(SseEmitter.SseEventBuilder event) {
+    private boolean write(SseEmitter.SseEventBuilder event, boolean terminal) {
         synchronized (lock) {
             if (!open) {
                 return false;
             }
+            // 최종 결과는 DB에 반영된 상태다. send 중 동기적으로 종료 통지가 올 수 있다.
+            if (terminal) signals.markTerminal();
             try {
                 emitter.send(event);
                 return true;
@@ -78,7 +85,7 @@ public class SseStream {
                 // IOException(클라이언트 이탈) / IllegalStateException(이미 완료) 모두 재시도 불가.
                 // completeWithError로 넘기면 서블릿으로 되던져지므로 여기서 끊고 삼킨다.
                 open = false;
-                log.debug("SSE 전송 실패 - 스트림을 닫는다: {}", e.toString());
+                signals.error(e);
                 return false;
             }
         }
