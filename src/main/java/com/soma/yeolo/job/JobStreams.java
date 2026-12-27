@@ -3,7 +3,6 @@ package com.soma.yeolo.job;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
 import com.soma.yeolo.global.response.ApiResponse;
-import com.soma.yeolo.global.sse.SseEmitters;
 import com.soma.yeolo.global.sse.SseHeartbeat;
 import com.soma.yeolo.global.sse.SseProperties;
 import com.soma.yeolo.global.sse.SseResponses;
@@ -41,17 +40,6 @@ public class JobStreams {
 
     public SseEmitter start(UUID userId, JobType type, String header, Object request, Supplier<JobTask> createTask,
                             HttpServletResponse response) {
-        if (header == null) {
-            JobTask task = createTask.get();
-            SseEmitter emitter = emitter(userId, type, response);
-            SseStream stream = new SseStream(emitter);
-            workers.startLegacy(store.legacyDeadline(type), () -> {
-                try (var beat = heartbeat.start(stream)) {
-                    task.streamTo(stream);
-                }
-            }, () -> stream.finish("error", JobStore.timeout()));
-            return emitter;
-        }
         JobKey key = JobKey.parse(userId, header);
         // 검증과 실행 준비를 등록 직전에 한 번만 하고, 트랜잭션이 끝난 뒤 같은 작업을 실행한다.
         SingletonSupplier<JobTask> task = SingletonSupplier.of(createTask);
@@ -107,13 +95,9 @@ public class JobStreams {
         return subscribe(job, response);
     }
 
-    private SseEmitter emitter(UUID user, JobType type, HttpServletResponse response) {
-        SseResponses.applyStreamingHeaders(response);
-        return SseEmitters.create(type.name(), properties.streamTimeoutMs(), user);
-    }
-
     private SseEmitter subscribe(JobSnapshot job, HttpServletResponse response) {
-        SseEmitter emitter = emitter(job.key().userId(), job.type(), response);
+        SseResponses.applyStreamingHeaders(response);
+        SseEmitter emitter = new SseEmitter(properties.streamTimeoutMs());
         Subscription listener = new Subscription(job, emitter);
         listener.attach();
         return emitter;
@@ -148,7 +132,7 @@ public class JobStreams {
 
         Subscription(JobSnapshot job, SseEmitter emitter) {
             this.job = job;
-            this.stream = new SseStream(emitter);
+            this.stream = new SseStream(emitter, job.type().name());
             this.beat = heartbeat.start(stream);
             emitter.onCompletion(this::close);
             emitter.onTimeout(this::close);

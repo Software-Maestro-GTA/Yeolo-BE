@@ -1,6 +1,7 @@
 package com.soma.yeolo.global.security;
 
 import com.soma.yeolo.global.exception.ErrorCode;
+import com.soma.yeolo.global.logging.RequestLoggingFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -17,6 +18,8 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
         var failure = (ErrorCode) request.getAttribute(FAILURE);
-        SecurityErrorWriter.write(response, failure == null ? ErrorCode.UNAUTHORIZED : failure);
+        ErrorCode code = failure == null ? ErrorCode.UNAUTHORIZED : failure;
+        RequestLoggingFilter.recordClientError(request, code);
+        SecurityErrorWriter.write(response, code);
     }
 }

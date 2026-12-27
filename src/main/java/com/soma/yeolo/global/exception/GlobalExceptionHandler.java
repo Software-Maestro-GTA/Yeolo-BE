@@ -1,7 +1,10 @@
 package com.soma.yeolo.global.exception;
 
+import com.soma.yeolo.global.logging.RequestLoggingFilter;
 import com.soma.yeolo.global.response.ApiResponse;
+import com.soma.yeolo.global.sse.SseEmitters;
 import com.soma.yeolo.job.JobAlreadyRunningException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -12,6 +15,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -45,12 +49,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> handleBusiness(
-            BusinessException e, HttpServletResponse response) {
+            BusinessException e, HttpServletRequest request, HttpServletResponse response) {
         ErrorCode code = e.getErrorCode();
         if (code.getHttpStatus().is5xxServerError()) {
             log.error("BusinessException(5xx): {}", code, e);
         } else {
-            log.warn("BusinessException: {} - {}", code, e.getMessage());
+            RequestLoggingFilter.recordClientError(request, code);
+            log.warn("BusinessException: {}", code);
         }
         return envelope(code.getHttpStatus(), code.getMessage(), code.sessionDetails(), response);
     }
@@ -76,6 +81,12 @@ public class GlobalExceptionHandler {
                 .body(base.getBody());
     }
 
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingHeader(MissingRequestHeaderException e,
+                                                                 HttpServletResponse response) {
+        return envelope(HttpStatus.BAD_REQUEST, "%s 헤더가 필요합니다.".formatted(e.getHeaderName()), response);
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e,
                                                               HttpServletResponse response) {
@@ -96,7 +107,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e,
                                                                 HttpServletResponse response) {
-        log.warn("요청 값의 형식이 올바르지 않다: {}={}", e.getName(), e.getValue());
+        log.warn("요청 값의 형식이 올바르지 않다: {}", e.getName());
         return envelope(ErrorCode.INVALID_REQUEST.getHttpStatus(),
                 "잘못된 %s 입니다.".formatted(e.getName()), response);
     }
@@ -110,7 +121,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnreadable(HttpMessageNotReadableException e,
                                                               HttpServletResponse response) {
         ErrorCode code = ErrorCode.INVALID_REQUEST;
-        log.warn("요청 본문을 읽을 수 없다: {}", e.getMostSpecificCause().getMessage());
+        log.warn("요청 본문을 읽을 수 없다");
         return envelope(code.getHttpStatus(), code.getMessage(), response);
     }
 
@@ -174,11 +185,15 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler({AsyncRequestNotUsableException.class, AsyncRequestTimeoutException.class})
     public void handleAsyncRequestUnusable(Exception e) {
-        log.warn("비동기 응답을 종료할 수 없다(클라이언트 이탈 또는 타임아웃): {}", e.toString());
+        SseEmitters.reportAsyncError(e);
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e, HttpServletResponse response) {
+        // 이미 열린 SSE 요청의 IOException 등이 원래 타입으로 재디스패치될 수 있다.
+        if (response != null && response.isCommitted() && SseEmitters.reportIfStreaming(e)) {
+            return null;
+        }
         log.error("Unexpected error", e);
         ErrorCode code = ErrorCode.INTERNAL_ERROR;
         return envelope(code.getHttpStatus(), code.getMessage(), response);

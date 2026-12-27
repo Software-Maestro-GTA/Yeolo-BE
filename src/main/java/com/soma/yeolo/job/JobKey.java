@@ -8,6 +8,9 @@ import java.util.UUID;
 @Embeddable
 public record JobKey(UUID userId, UUID jobId) {
     public static JobKey parse(UUID userId, String value) {
+        if (value == null) {
+            throw new BusinessException(ErrorCode.INVALID_JOB_ID);
+        }
         try {
             UUID id = UUID.fromString(value);
             if (id.toString().equalsIgnoreCase(value)) {

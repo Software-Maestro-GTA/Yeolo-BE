@@ -84,6 +84,7 @@ class CourseControllerTest {
 
         mockMvc.perform(post("/api/courses")
                         .header("Authorization", "Bearer valid-token")
+                        .header("Idempotency-Key", UUID.randomUUID())
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -105,6 +106,7 @@ class CourseControllerTest {
 
         mockMvc.perform(post("/api/courses")
                         .header("Authorization", "Bearer valid-token")
+                        .header("Idempotency-Key", UUID.randomUUID())
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{budget: 500000"))
@@ -121,6 +123,7 @@ class CourseControllerTest {
 
         mockMvc.perform(post("/api/courses")
                         .header("Authorization", "Bearer valid-token")
+                        .header("Idempotency-Key", UUID.randomUUID())
                         .accept(MediaType.APPLICATION_JSON)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

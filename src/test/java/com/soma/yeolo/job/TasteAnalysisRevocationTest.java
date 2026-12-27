@@ -120,7 +120,7 @@ class TasteAnalysisRevocationTest {
         assertThatThrownBy(() -> jobs.register(key(), TASTE_ANALYSIS, HASH))
                 .isInstanceOf(BusinessException.class).extracting("errorCode")
                 .isEqualTo(withdraw ? ErrorCode.UNAUTHORIZED : ErrorCode.PHOTO_CONSENT_REQUIRED);
-        // 키가 없는 구버전은 작업 행을 거치지 않고 저장 함수를 직접 호출한다.
+        // 저장 함수 자체도 철회와 탈퇴를 재확인한다.
         assertThatThrownBy(save::get).isInstanceOf(BusinessException.class);
         assertThat(profiles.existsByUserId(userId)).isFalse();
     }

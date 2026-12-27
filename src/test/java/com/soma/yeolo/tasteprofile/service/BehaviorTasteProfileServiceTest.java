@@ -1,5 +1,6 @@
 package com.soma.yeolo.tasteprofile.service;
 
+import static com.soma.yeolo.job.JobTaskTestSupport.streamTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -11,7 +12,6 @@ import static org.mockito.Mockito.when;
 import com.soma.yeolo.consent.service.PhotoAnalysisConsentService;
 import com.soma.yeolo.global.exception.BusinessException;
 import com.soma.yeolo.global.exception.ErrorCode;
-import com.soma.yeolo.global.sse.SseStream;
 import com.soma.yeolo.tasteprofile.TasteAnalysisFixture;
 import com.soma.yeolo.tasteprofile.client.AiTasteProfileClient;
 import com.soma.yeolo.tasteprofile.domain.GeoLocation;
@@ -118,7 +118,7 @@ class BehaviorTasteProfileServiceTest {
                 .thenReturn(TasteAnalysisFixture.valid());
         when(assembler.toDomain(any(), any(), any())).thenReturn(domain);
 
-        service().analyze(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().analyze(userId, request()), emitter);
 
         // progress x2 + complete x1 = send 3회, 정상 종료
         verify(emitter, times(3)).send(any(SseEventBuilder.class));
@@ -132,7 +132,7 @@ class BehaviorTasteProfileServiceTest {
         when(preprocessor.preprocess(any(), any()))
                 .thenThrow(new BusinessException(ErrorCode.INSUFFICIENT_IMAGE_METADATA));
 
-        service().analyze(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().analyze(userId, request()), emitter);
 
         // 첫 progress(1) + error(1) = send 2회
         verify(emitter, times(2)).send(any(SseEventBuilder.class));
@@ -154,7 +154,7 @@ class BehaviorTasteProfileServiceTest {
                 .thenReturn(TasteAnalysisFixture.valid());
         when(assembler.toDomain(any(), any(), any())).thenReturn(domain);
 
-        service().analyze(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().analyze(userId, request()), emitter);
 
         // 끊긴 뒤로는 emitter를 더 건드리지 않는다. 재전송하면 IllegalStateException →
         // completeWithError → 서블릿 재디스패치 → 전역 핸들러 500 경로로 번진다.
@@ -173,7 +173,7 @@ class BehaviorTasteProfileServiceTest {
         when(preprocessor.preprocess(any(), any()))
                 .thenThrow(new BusinessException(ErrorCode.INSUFFICIENT_IMAGE_METADATA));
 
-        service().analyze(userId, request()).streamTo(new SseStream(emitter));
+        streamTo(service().analyze(userId, request()), emitter);
 
         verify(emitter, times(1)).send(any(SseEventBuilder.class));
         verify(emitter, never()).completeWithError(any());

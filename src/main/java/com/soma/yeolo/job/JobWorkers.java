@@ -23,11 +23,6 @@ public class JobWorkers {
         new Execution(job, end, work).start(timeout);
     }
 
-    void startLegacy(Instant end, Runnable work, Runnable timeout) {
-        // 키가 없는 요청에도 같은 기한을 적용하되 작업 레지스트리에는 넣지 않는다.
-        new Execution(null, end, work).start(timeout);
-    }
-
     void cancel(JobSnapshot failed) {
         Execution execution = running.get(failed.key());
         if (execution != null && execution.job.createdAt().equals(failed.createdAt())) {
@@ -50,7 +45,7 @@ public class JobWorkers {
         }
 
         synchronized void start(Runnable timeout) {
-            if (job != null) running.put(job.key(), this);
+            running.put(job.key(), this);
             try {
                 timer = scheduler.schedule(() -> {
                     if (stop()) timeout.run();
@@ -91,7 +86,7 @@ public class JobWorkers {
         private synchronized void finish() {
             finished = true;
             worker = null;
-            if (job != null) running.remove(job.key(), this);
+            running.remove(job.key(), this);
             if (timer != null) timer.cancel(false);
         }
     }

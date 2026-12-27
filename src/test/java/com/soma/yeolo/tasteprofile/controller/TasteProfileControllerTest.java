@@ -84,6 +84,7 @@ class TasteProfileControllerTest {
         // FE·Postman 은 SSE 엔드포인트에 Accept: text/event-stream 으로 보낸다 — 그래도 JSON 봉투가 나가야 한다(#107).
         mockMvc.perform(post("/api/users/me/taste-profile/analysis")
                         .header("Authorization", "Bearer valid-token")
+                        .header("Idempotency-Key", UUID.randomUUID())
                         .accept(MediaType.TEXT_EVENT_STREAM)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BODY))
@@ -105,6 +106,7 @@ class TasteProfileControllerTest {
 
         mockMvc.perform(post("/api/users/me/taste-profile/analysis")
                         .header("Authorization", "Bearer valid-token")
+                        .header("Idempotency-Key", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BODY))
                 .andExpect(request().asyncStarted())

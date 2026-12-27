@@ -31,7 +31,7 @@ public class TasteProfileController {
 
     @PostMapping(value = "/analysis", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter start(@AuthenticationPrincipal UUID userId,
-                            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                            @RequestHeader("Idempotency-Key") String key,
                             @Valid @RequestBody BehaviorAnalysisRequest request,
                             HttpServletResponse response) {
         consent.requireAgreed(userId);

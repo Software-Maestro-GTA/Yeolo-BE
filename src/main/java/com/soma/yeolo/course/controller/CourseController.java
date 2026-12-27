@@ -29,7 +29,7 @@ public class CourseController {
 
     @PostMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter start(@AuthenticationPrincipal UUID userId,
-                            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                            @RequestHeader("Idempotency-Key") String key,
                             @Valid @RequestBody CourseCreationRequest request,
                             HttpServletResponse response) {
         return jobs.start(userId, JobType.COURSE_GENERATION, key, request,

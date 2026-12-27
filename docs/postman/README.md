@@ -221,7 +221,7 @@ curl -N -X POST http://localhost:8080/api/courses \
 
 - 코스 `totalDays`는 `3`처럼 양의 정수로 보냅니다. `3.0`, `3.5`, `"3"`은 작업을 시작하기 전에 HTTP 400으로 거절합니다. `budget`은 소수를 허용합니다.
 - 한 작업에서 같은 `step`과 같은 `message`의 조합은 한 번만 표시됩니다. 재구독 시에는 최신 진행 상태부터 받습니다. `:keepalive` 주석은 유휴 타이머만 갱신합니다.
-- 앱처럼 새 요청마다 UUID를 한 번 만들고 POST 헤더에 넣습니다. 키를 생략하면 구버전 단일 SSE로 동작합니다.
+- 코스 생성과 취향 분석 모두 새 작업마다 UUID를 한 번 만들고 POST의 `Idempotency-Key` 헤더에 넣습니다. 누락하거나 UUID 형식이 잘못되면 스트림을 열기 전에 HTTP 400 JSON을 반환합니다.
 - 같은 키와 같은 요청을 다시 보내면 새 작업을 만들지 않습니다. 본문을 바꾸면 HTTP 409와 `data: null`을 반환합니다.
 - 같은 작업 종류에 다른 키를 보내면 진행 중인 작업이 있는 경우 HTTP 409와 `data.code = JOB_ALREADY_RUNNING`을 반환합니다. 이때 받은 `data.jobId`로 아래 GET을 구독합니다.
 - 코스는 `GET /api/courses/generation/{jobId}/events`, 취향 분석은 `GET /api/users/me/taste-profile/analysis/{jobId}/events`로 연결합니다. 시작할 때와 같은 계정의 인증 헤더와 `Accept: text/event-stream`을 사용합니다.

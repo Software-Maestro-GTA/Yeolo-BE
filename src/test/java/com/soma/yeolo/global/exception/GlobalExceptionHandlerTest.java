@@ -10,6 +10,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -77,7 +78,8 @@ class GlobalExceptionHandlerTest {
     @Test
     void 비즈니스_예외는_ErrorCode의_상태와_메시지를_그대로_내보낸다() {
         ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> response =
-                handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST), new MockHttpServletResponse());
+                handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST),
+                        new MockHttpServletRequest(), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
@@ -89,7 +91,8 @@ class GlobalExceptionHandlerTest {
     @Test
     void 봉투의_Content_Type은_JSON으로_고정된다() {
         ResponseEntity<ApiResponse<ErrorCode.SessionDetails>> response =
-                handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST), new MockHttpServletResponse());
+                handler.handleBusiness(new BusinessException(ErrorCode.INVALID_REQUEST),
+                        new MockHttpServletRequest(), new MockHttpServletResponse());
 
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -102,6 +105,7 @@ class GlobalExceptionHandlerTest {
         committed.setCommitted(true);
 
         assertThat(handler.handleUnexpected(new IllegalStateException("emitter callback"), committed)).isNull();
-        assertThat(handler.handleBusiness(new BusinessException(ErrorCode.INTERNAL_ERROR), committed)).isNull();
+        assertThat(handler.handleBusiness(new BusinessException(ErrorCode.INTERNAL_ERROR),
+                new MockHttpServletRequest(), committed)).isNull();
     }
 }

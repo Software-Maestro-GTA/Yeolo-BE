@@ -1,5 +1,6 @@
 package com.soma.yeolo.global.logging;
 
+import com.soma.yeolo.global.exception.ErrorCode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,6 +32,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RequestLoggingFilter extends OncePerRequestFilter {
 
     private static final String MDC_REQUEST_ID = "requestId";
+    private static final String CLIENT_ERROR = RequestLoggingFilter.class.getName() + ".clientError";
     static final String APP_VERSION_HEADER = "X-App-Version";
     private static final int APP_VERSION_MAX_LENGTH = 32;
     /** 허용 문자 밖(공백 포함)은 연속 구간마다 공백 하나로 — 한 번의 치환으로 정리와 공백 축약을 같이 한다. 매번 컴파일하지 않는다. */
@@ -41,7 +43,8 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         MDC.put(MDC_REQUEST_ID, newRequestId());
         String method = request.getMethod();
-        String path = requestPath(request);
+        // 쿼리에는 인증 코드 등 민감한 값이 포함될 수 있다.
+        String path = request.getRequestURI();
         long start = System.nanoTime();
 
         String appVersion = appVersion(request);
@@ -54,16 +57,21 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } finally {
             long tookMs = (System.nanoTime() - start) / 1_000_000;
-            logCompletion(method, path, response.getStatus(), tookMs);
+            logCompletion(request, method, path, response.getStatus(), tookMs);
             MDC.remove(MDC_REQUEST_ID);
         }
     }
 
-    private void logCompletion(String method, String path, int status, long tookMs) {
+    /** 요청별 최종 거절 사유만 보관한다. 공개 API가 무시한 토큰 검증 실패와 구분한다. */
+    public static void recordClientError(HttpServletRequest request, ErrorCode code) {
+        request.setAttribute(CLIENT_ERROR, code);
+    }
+
+    private void logCompletion(HttpServletRequest request, String method, String path, int status, long tookMs) {
         if (status >= 500) {
             log.error("<-- {} {} {} ({}ms)", method, path, status, tookMs);
         } else if (status >= 400) {
-            log.warn("<-- {} {} {} ({}ms)", method, path, status, tookMs);
+            log.warn("<-- {} {} {} ({}ms) reason={}", method, path, status, tookMs, clientReason(request, status));
         } else {
             log.info("<-- {} {} {} ({}ms)", method, path, status, tookMs);
         }
@@ -75,9 +83,21 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         return request.getRequestURI().startsWith("/actuator/health");
     }
 
-    private String requestPath(HttpServletRequest request) {
-        String query = request.getQueryString();
-        return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
+    private static String clientReason(HttpServletRequest request, int status) {
+        if (status == 429) return "RATE_LIMITED";
+        if (request.getAttribute(CLIENT_ERROR) instanceof ErrorCode code && code.getHttpStatus().value() == status) {
+            if (code == ErrorCode.INVALID_CLIENT_PLATFORM) {
+                String platform = request.getHeader("X-Client-Platform");
+                if (platform == null || platform.isBlank()) return "MISSING_CLIENT_PLATFORM";
+            }
+            return code.name();
+        }
+        return switch (status) {
+            case 400 -> "INVALID_REQUEST";
+            case 401 -> "UNAUTHORIZED";
+            case 426 -> "APP_UPDATE_REQUIRED";
+            default -> "OTHER_4XX";
+        };
     }
 
     /** 헤더가 없거나 비면 null. 로그용이므로 허용 문자 밖을 지우고 공백을 정리한 뒤 길이를 자른다. */
