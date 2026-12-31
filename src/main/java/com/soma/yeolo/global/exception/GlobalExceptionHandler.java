@@ -43,7 +43,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(JobAlreadyRunningException.class)
     public ResponseEntity<ApiResponse<JobAlreadyRunningException.Details>> handleRunning(
-            JobAlreadyRunningException e, HttpServletResponse response) {
+            JobAlreadyRunningException e, HttpServletRequest request, HttpServletResponse response) {
+        RequestLoggingFilter.recordClientError(request, "JOB_ALREADY_RUNNING", null);
         return envelope(HttpStatus.CONFLICT, e.getMessage(), e.details(), response);
     }
 
@@ -52,6 +53,7 @@ public class GlobalExceptionHandler {
             BusinessException e, HttpServletRequest request, HttpServletResponse response) {
         ErrorCode code = e.getErrorCode();
         if (code.getHttpStatus().is5xxServerError()) {
+            RequestLoggingFilter.recordServerError(request, code, e);
             log.error("BusinessException(5xx): {}", code, e);
         } else {
             RequestLoggingFilter.recordClientError(request, code);
@@ -68,8 +70,10 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(RateLimitExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleRateLimit(RateLimitExceededException e,
+                                                             HttpServletRequest request,
                                                              HttpServletResponse response) {
         ErrorCode code = e.getErrorCode();
+        RequestLoggingFilter.recordClientError(request, code);
         log.warn("요청 한도 초과: {} (retryAfter={}s)", code, e.getRetryAfterSeconds());
         ResponseEntity<ApiResponse<Void>> base = envelope(code.getHttpStatus(), code.getMessage(), response);
         if (base == null || e.getRetryAfterSeconds() == null) {
@@ -83,17 +87,26 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MissingRequestHeaderException.class)
     public ResponseEntity<ApiResponse<Void>> handleMissingHeader(MissingRequestHeaderException e,
+                                                                 HttpServletRequest request,
                                                                  HttpServletResponse response) {
+        RequestLoggingFilter.recordClientError(request, "MISSING_HEADER", e.getHeaderName());
         return envelope(HttpStatus.BAD_REQUEST, "%s 헤더가 필요합니다.".formatted(e.getHeaderName()), response);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e,
+                                                              HttpServletRequest request,
                                                               HttpServletResponse response) {
         ErrorCode code = ErrorCode.INVALID_REQUEST;
-        String message = e.getBindingResult().getFieldError() != null
-                ? e.getBindingResult().getFieldError().getDefaultMessage()
-                : code.getMessage();
+        var fieldError = e.getBindingResult().getFieldError();
+        String detail = e.getBindingResult().getFieldErrors().stream()
+                .map(org.springframework.validation.FieldError::getField)
+                .min(String::compareTo)
+                .orElseGet(() -> e.getBindingResult().getGlobalError() != null
+                        ? e.getBindingResult().getGlobalError().getObjectName()
+                        : null);
+        RequestLoggingFilter.recordClientError(request, "VALIDATION_FAILED", detail);
+        String message = fieldError != null ? fieldError.getDefaultMessage() : code.getMessage();
         return envelope(code.getHttpStatus(), message, response);
     }
 
@@ -106,7 +119,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e,
+                                                                HttpServletRequest request,
                                                                 HttpServletResponse response) {
+        RequestLoggingFilter.recordClientError(request, "TYPE_MISMATCH", e.getName());
         log.warn("요청 값의 형식이 올바르지 않다: {}", e.getName());
         return envelope(ErrorCode.INVALID_REQUEST.getHttpStatus(),
                 "잘못된 %s 입니다.".formatted(e.getName()), response);
@@ -119,8 +134,10 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnreadable(HttpMessageNotReadableException e,
+                                                              HttpServletRequest request,
                                                               HttpServletResponse response) {
         ErrorCode code = ErrorCode.INVALID_REQUEST;
+        RequestLoggingFilter.recordClientError(request, "MALFORMED_JSON", null);
         log.warn("요청 본문을 읽을 수 없다");
         return envelope(code.getHttpStatus(), code.getMessage(), response);
     }
@@ -134,8 +151,10 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleUploadSize(MaxUploadSizeExceededException e,
+                                                              HttpServletRequest request,
                                                               HttpServletResponse response) {
         ErrorCode code = ErrorCode.PROFILE_IMAGE_TOO_LARGE;
+        RequestLoggingFilter.recordClientError(request, code);
         log.warn("업로드 용량이 컨테이너 한도를 초과했다: {}", e.getMessage());
         return envelope(code.getHttpStatus(), code.getMessage(), response);
     }
@@ -146,7 +165,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException e,
+                                                                        HttpServletRequest request,
                                                                         HttpServletResponse response) {
+        RequestLoggingFilter.recordClientError(request, "UNSUPPORTED_MEDIA_TYPE", null);
         log.warn("지원하지 않는 Content-Type: {}", e.getContentType());
         return envelope(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 형식입니다.", response);
     }
@@ -158,7 +179,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotAcceptable(HttpMediaTypeNotAcceptableException e,
+                                                                 HttpServletRequest request,
                                                                  HttpServletResponse response) {
+        RequestLoggingFilter.recordClientError(request, "NOT_ACCEPTABLE", null);
         log.warn("요청의 Accept 로는 응답할 수 없다: {}", e.getMessage());
         return envelope(HttpStatus.NOT_ACCEPTABLE, "지원하지 않는 응답 형식입니다.", response);
     }
@@ -170,8 +193,10 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNoResource(NoResourceFoundException e,
+                                                              HttpServletRequest request,
                                                               HttpServletResponse response) {
         ErrorCode code = ErrorCode.RESOURCE_NOT_FOUND;
+        RequestLoggingFilter.recordClientError(request, unmappedReason(request, e), null);
         log.warn("매핑되지 않은 요청: {} /{}", e.getHttpMethod(), e.getResourcePath());
         return envelope(code.getHttpStatus(), code.getMessage(), response);
     }
@@ -189,14 +214,30 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e, HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e,
+                                                              HttpServletRequest request,
+                                                              HttpServletResponse response) {
         // 이미 열린 SSE 요청의 IOException 등이 원래 타입으로 재디스패치될 수 있다.
         if (response != null && response.isCommitted() && SseEmitters.reportIfStreaming(e)) {
             return null;
         }
+        RequestLoggingFilter.recordServerError(request, e);
         log.error("Unexpected error", e);
         ErrorCode code = ErrorCode.INTERNAL_ERROR;
         return envelope(code.getHttpStatus(), code.getMessage(), response);
+    }
+
+    private static String unmappedReason(HttpServletRequest request, NoResourceFoundException e) {
+        String uri = request != null ? request.getRequestURI() : null;
+        if (uri != null && (uri.equals("/api") || uri.startsWith("/api/"))) {
+            return "UNMAPPED_API";
+        }
+        String resourcePath = e.getResourcePath();
+        if (resourcePath != null && (resourcePath.equals("api") || resourcePath.startsWith("api/")
+                || resourcePath.equals("/api") || resourcePath.startsWith("/api/"))) {
+            return "UNMAPPED_API";
+        }
+        return "UNMAPPED_OTHER";
     }
 
     /**
