@@ -26,8 +26,10 @@ class GlobalExceptionHandlerTest {
     void 매핑되지_않은_경로는_500이_아니라_404_봉투로_응답한다() {
         NoResourceFoundException e =
                 new NoResourceFoundException(HttpMethod.POST, "api/auth/unknown", null);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/unknown");
 
-        ResponseEntity<ApiResponse<Void>> response = handler.handleNoResource(e, new MockHttpServletResponse());
+        ResponseEntity<ApiResponse<Void>> response =
+                handler.handleNoResource(e, request, new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody()).isNotNull();
@@ -46,7 +48,8 @@ class GlobalExceptionHandlerTest {
         MethodArgumentTypeMismatchException e = new MethodArgumentTypeMismatchException(
                 "not-a-uuid", UUID.class, "courseId", null, new IllegalArgumentException());
 
-        ResponseEntity<ApiResponse<Void>> response = handler.handleTypeMismatch(e, new MockHttpServletResponse());
+        ResponseEntity<ApiResponse<Void>> response =
+                handler.handleTypeMismatch(e, new MockHttpServletRequest(), new MockHttpServletResponse());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
@@ -104,7 +107,8 @@ class GlobalExceptionHandlerTest {
         MockHttpServletResponse committed = new MockHttpServletResponse();
         committed.setCommitted(true);
 
-        assertThat(handler.handleUnexpected(new IllegalStateException("emitter callback"), committed)).isNull();
+        assertThat(handler.handleUnexpected(
+                new IllegalStateException("emitter callback"), new MockHttpServletRequest(), committed)).isNull();
         assertThat(handler.handleBusiness(new BusinessException(ErrorCode.INTERNAL_ERROR),
                 new MockHttpServletRequest(), committed)).isNull();
     }

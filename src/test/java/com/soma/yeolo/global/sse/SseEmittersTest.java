@@ -115,7 +115,7 @@ class SseEmittersTest {
         var response = new MockHttpServletResponse();
         response.setCommitted(true);
         var handler = new GlobalExceptionHandler();
-        assertThat(handler.handleUnexpected(error, response)).isNull();
+        assertThat(handler.handleUnexpected(error, new MockHttpServletRequest(), response)).isNull();
         errorCallback().accept(error);
 
         assertThat(events.list).singleElement().satisfies(entry -> {
